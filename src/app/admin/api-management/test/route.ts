@@ -4,15 +4,18 @@ import { getAllApiKeys } from "@/lib/story/key-store";
 import { isProviderId, PROVIDER_LABELS } from "@/lib/story/provider-settings";
 import { getKeyBalance } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance } from "@/lib/story/scrapecreators-balance";
+import { getTikHubBalance } from "@/lib/story/tikhub-balance";
+import { getRocketBalance } from "@/lib/story/rocketapi-balance";
 import { recordCredits } from "@/lib/story/provider-stats";
 
 export const runtime = "nodejs";
 
 /**
- * "Test connection" for either provider: checks every configured key
- * against the provider's balance endpoint and reports the result as a
- * dashboard notice. HikerAPI's `/sys/balance` is documented as free; this
- * only runs on an explicit button press, never automatically.
+ * "Test connection" for any keyed provider: checks every configured key
+ * against the provider's balance/usage endpoint and reports the result —
+ * including credits left — as a dashboard notice. HikerAPI's `/sys/balance`
+ * is documented as free; this only runs on an explicit button press, never
+ * automatically.
  */
 export async function POST(req: NextRequest) {
   const session = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
@@ -36,6 +39,22 @@ export async function POST(req: NextRequest) {
       const r = await getKeyBalance(keys[i]);
       if (r.status === "ok") parts.push(`${tag} OK (${r.balance.requests.toLocaleString()} requests left)`);
       else {
+        failed = true;
+        parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
+      }
+    } else if (provider === "tikhub") {
+      const r = await getTikHubBalance(keys[i]);
+      if (r.status === "ok") {
+        parts.push(`${tag} OK ($${r.balanceUsd.toFixed(2)} balance + $${r.freeCreditUsd.toFixed(2)} free credit)`);
+      } else {
+        failed = true;
+        parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
+      }
+    } else if (provider === "rocketapi") {
+      const r = await getRocketBalance(keys[i]);
+      if (r.status === "ok") {
+        parts.push(`${tag} OK (${r.summary})`);
+      } else {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
       }

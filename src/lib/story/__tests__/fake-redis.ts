@@ -67,6 +67,12 @@ export class FakeRedis {
     return h[field] as number;
   }
 
+  async hincrbyfloat(key: string, field: string, by: number): Promise<number> {
+    const h = this.hash(key);
+    h[field] = Number(h[field] ?? 0) + by;
+    return h[field] as number;
+  }
+
   async hsetnx(key: string, field: string, value: unknown): Promise<number> {
     const h = this.hash(key);
     if (field in h) return 0;
@@ -83,6 +89,7 @@ export class FakeRedis {
     const ops: (() => Promise<unknown>)[] = [];
     const p = {
       hincrby: (k: string, f: string, by: number) => (ops.push(() => this.hincrby(k, f, by)), p),
+      hincrbyfloat: (k: string, f: string, by: number) => (ops.push(() => this.hincrbyfloat(k, f, by)), p),
       exec: async <T>() => (await Promise.all(ops.map((op) => op()))) as T,
     };
     return p;

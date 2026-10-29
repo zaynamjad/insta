@@ -66,6 +66,57 @@ export async function recordCacheEvent(feature: string, hit: boolean): Promise<v
   }
 }
 
+/**
+ * Published per-request prices (USD) from TikHub's docs. RocketAPI doesn't
+ * publish a per-endpoint price in its docs, so its spend is not estimated —
+ * only call counts are kept — and the dashboard says so.
+ */
+const TIKHUB_PRICES_USD: { prefix: string; usd: number }[] = [
+  { prefix: "/api/v1/instagram/v1/fetch_user_info_by_username_v2", usd: 0.001 },
+  { prefix: "/api/v1/instagram/v2/", usd: 0.002 },
+];
+
+export type PaidProviderId = "tikhub" | "rocketapi";
+
+export function tikhubPriceFor(pathWithQuery: string): number | null {
+  const endpoint = endpointOf(pathWithQuery);
+  return TIKHUB_PRICES_USD.find((p) => endpoint.startsWith(p.prefix))?.usd ?? null;
+}
+
+export interface PaidCallRecord {
+  provider: PaidProviderId;
+  /** Path as requested (query string is stripped before storing). */
+  path: string;
+  /** HTTP status, or null when no response arrived. */
+  status: number | null;
+}
+
+/**
+ * Records one TikHub or RocketAPI HTTP call: always the call count, and for
+ * TikHub an estimated USD cost when the response succeeded (2xx) — whether
+ * TikHub also bills other statuses isn't documented, so those are not counted.
+ */
+export async function recordPaidCall(call: PaidCallRecord): Promise<void> {
+  const redis = getRedisClient();
+  if (!redis) return;
+  try {
+    const endpoint = endpointOf(call.path);
+    const key = `${USAGE_PREFIX}${call.provider}:${monthKey()}`;
+    const p = redis.pipeline();
+    p.hincrby(key, "calls:total", 1);
+    p.hincrby(key, `calls:${endpoint}`, 1);
+    const ok = call.status !== null && call.status >= 200 && call.status < 300;
+    const usd = call.provider === "tikhub" && ok ? tikhubPriceFor(call.path) : null;
+    if (usd !== null) {
+      p.hincrbyfloat(key, "usd:total", usd);
+      p.hincrbyfloat(key, `usd:${endpoint}`, usd);
+    }
+    await p.exec();
+  } catch (err) {
+    console.error(`[usage] ${call.provider} call record failed:`, err instanceof Error ? err.message : err);
+  }
+}
+
 export interface HikerCallRecord {
   /** Path as requested (query string is stripped before storing). */
   path: string;
@@ -115,8 +166,18 @@ async function alertOnThreshold(key: string, total: number, limit: number) {
   }
 }
 
+export interface PaidProviderUsage {
+  provider: PaidProviderId;
+  callsTotal: number;
+  /** Estimated spend in USD; null when the provider publishes no per-request price (RocketAPI). */
+  estimatedUsd: number | null;
+  perEndpoint: { endpoint: string; calls: number; usd: number | null }[];
+}
+
 export interface MonthlyUsage {
   month: string;
+  /** TikHub and RocketAPI, the providers metered by call count / USD rather than HikerAPI units. */
+  paid: PaidProviderUsage[];
   hiker: {
     callsTotal: number;
     unitsTotal: number;
@@ -131,9 +192,11 @@ export async function getMonthlyUsage(month = monthKey()): Promise<MonthlyUsage 
   const redis = getRedisClient();
   if (!redis) return null;
   try {
-    const [h, c] = await Promise.all([
+    const [h, c, tikhub, rocket] = await Promise.all([
       redis.hgetall<Record<string, unknown>>(`${USAGE_PREFIX}hikerapi:${month}`),
       redis.hgetall<Record<string, unknown>>(`${USAGE_PREFIX}cache:${month}`),
+      redis.hgetall<Record<string, unknown>>(`${USAGE_PREFIX}tikhub:${month}`),
+      redis.hgetall<Record<string, unknown>>(`${USAGE_PREFIX}rocketapi:${month}`),
     ]);
     const hash = h ?? {};
     const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -143,8 +206,27 @@ export async function getMonthlyUsage(month = monthKey()): Promise<MonthlyUsage 
       .map((k) => k.slice("calls:".length));
     const features = new Set(Object.keys(c ?? {}).map((k) => k.split(":")[0]));
 
+    const paidUsage = (provider: PaidProviderId, hash: Record<string, unknown> | null): PaidProviderUsage => {
+      const hv = hash ?? {};
+      const priced = provider === "tikhub";
+      return {
+        provider,
+        callsTotal: n(hv["calls:total"]),
+        estimatedUsd: priced ? n(hv["usd:total"]) : null,
+        perEndpoint: Object.keys(hv)
+          .filter((k) => k.startsWith("calls:") && k !== "calls:total")
+          .map((k) => k.slice("calls:".length))
+          .map((endpoint) => ({
+            endpoint,
+            calls: n(hv[`calls:${endpoint}`]),
+            usd: priced ? n(hv[`usd:${endpoint}`]) : null,
+          })),
+      };
+    };
+
     return {
       month,
+      paid: [paidUsage("tikhub", tikhub), paidUsage("rocketapi", rocket)],
       hiker: {
         callsTotal: n(hash["calls:total"]),
         unitsTotal: n(hash["units:total"]),

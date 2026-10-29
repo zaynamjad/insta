@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RoutedStoryProvider, type RouteClients } from "../provider-router";
 import { ProviderError, type StoryProvider } from "../provider";
 import { CallBudgetError } from "../call-budget";
-import { DEFAULT_PROVIDER_SETTINGS, type ApiProviderSettings } from "../provider-settings";
+import {
+  DEFAULT_PROVIDER_SETTINGS,
+  ROUTE_PROVIDER_IDS,
+  type ApiProviderSettings,
+  type RouteProviderId,
+} from "../provider-settings";
 import type { ProviderAttemptRecord } from "../provider-stats";
 import { isCircuitOpen, resetBreakersForTests } from "../circuit-breaker";
 import type { Profile } from "@/types/profile";
@@ -46,6 +51,10 @@ const failing = (err: () => Error) => client({
   getPosts: vi.fn(async () => { throw err(); }),
 });
 
+function cfg(...ids: RouteProviderId[]) {
+  return Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, ids.includes(id)])) as Record<RouteProviderId, boolean>;
+}
+
 function setup(
   parts: { instaloader?: StoryProvider; hiker?: StoryProvider; sc?: StoryProvider },
   opts: { ready?: boolean; settings?: Partial<ApiProviderSettings> } = {},
@@ -54,19 +63,19 @@ function setup(
   const hiker = parts.hiker ?? client();
   const sc = parts.sc ?? client();
   const instaloader = parts.instaloader ?? client();
-  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, instaloader };
+  const ready = opts.ready ?? true;
+  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, instaloader, tikhub: client(), rocketapi: client() };
   const router = new RoutedStoryProvider(
     {
       settings: {
         ...DEFAULT_PROVIDER_SETTINGS,
-        primary: "hikerapi",
-        // Failover off unless a test opts in, so "one paid call" is easy to assert.
-        fallbackEnabled: false,
+        order: ["instaloader", "hikerapi", "scrapecreators", "tikhub", "rocketapi"],
+        // Instaloader plus one paid call when it is on; a single paid call when it is off, so "one paid call" is easy to assert.
+        maxProviders: ready ? 2 : 1,
         enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled },
         ...opts.settings,
       },
-      configured: { hikerapi: true, scrapecreators: true },
-      instaloaderReady: opts.ready ?? true,
+      configured: cfg("hikerapi", "scrapecreators", ...(ready ? (["instaloader"] as const) : [])),
     },
     clients,
     async (r) => {
@@ -152,7 +161,7 @@ describe("features Instaloader cannot serve anonymously go straight to HikerAPI"
   });
 
   it("Stories are HikerAPI-only even when Scrape Creators is Primary", async () => {
-    const { router, hiker, sc } = setup({}, { settings: { primary: "scrapecreators" } });
+    const { router, hiker, sc } = setup({}, { settings: { order: ["scrapecreators", "hikerapi", "instaloader", "tikhub", "rocketapi"] } });
     await router.getStories("alice");
     expect(hiker.getStories).toHaveBeenCalledTimes(1);
     expect(sc.getStories).not.toHaveBeenCalled();

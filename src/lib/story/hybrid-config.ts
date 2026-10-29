@@ -1,7 +1,8 @@
 /**
- * Environment-driven configuration for the hybrid (Instaloader + HikerAPI)
- * backend: cache TTLs, the Instaloader connection, HikerAPI spend guards and
- * the provider circuit breaker. Every value has a safe default, so with no
+ * Environment-driven configuration for the hybrid backend (Instaloader plus
+ * the paid providers): cache TTLs, the Instaloader connection, spend guards
+ * and the provider circuit breaker. The provider ORDER is not here — it is
+ * chosen in the admin panel (see `provider-settings`). Every value has a safe default, so with no
  * new environment variables the app behaves like the pre-hybrid app (just
  * with longer-lived shared caching), and Instaloader stays off.
  *
@@ -33,6 +34,8 @@ export type InstaloaderStatus =
 export interface HybridConfig {
   ttl: CacheTtls;
   instaloader: InstaloaderStatus;
+  /** Hard cap on HTTP calls one visitor request may make to each of TikHub and RocketAPI (key rotation included). */
+  maxCallsPerRequest: number;
   hiker: {
     /** Hard cap on HikerAPI HTTP calls one visitor request may make (key rotation included). */
     maxCallsPerRequest: number;
@@ -106,6 +109,7 @@ export function getHybridConfig(env: Env = process.env): HybridConfig {
       negativeS: positiveInt(env, "CACHE_TTL_NEGATIVE_S", 30),
     },
     instaloader: getInstaloaderStatus(env),
+    maxCallsPerRequest: positiveInt(env, "PROVIDER_MAX_CALLS_PER_REQUEST", 4),
     hiker: {
       maxCallsPerRequest: positiveInt(env, "HIKERAPI_MAX_CALLS_PER_REQUEST", 4),
       monthlyUnitLimit: positiveInt(env, "HIKERAPI_MONTHLY_UNIT_LIMIT", 0, 0),

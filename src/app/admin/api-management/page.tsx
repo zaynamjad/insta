@@ -4,13 +4,16 @@ import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
 import { getStoredKeys, type ApiProviderId, type StoredApiKey } from "@/lib/story/key-store";
 import { getKeyBalance, type KeyBalanceResult } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance, type ScrapeCreatorsBalanceResult } from "@/lib/story/scrapecreators-balance";
+import { getTikHubBalance, type TikHubBalanceResult } from "@/lib/story/tikhub-balance";
+import { getRocketBalance, type RocketBalanceResult } from "@/lib/story/rocketapi-balance";
 import {
   getProviderSettings,
-  otherProvider,
-  PROVIDER_IDS,
   PROVIDER_LABELS,
+  RANK_LABELS,
+  ROUTE_PROVIDER_IDS,
   providerLabel,
   type ApiProviderSettings,
+  type RouteProviderId,
 } from "@/lib/story/provider-settings";
 import { getProviderStats, getRecentLog, type ProviderStats } from "@/lib/story/provider-stats";
 import { getHybridConfig } from "@/lib/story/hybrid-config";
@@ -66,6 +69,26 @@ function scrapeCreatorsLabel(r: ScrapeCreatorsBalanceResult): BalanceLabel {
   return { text: `Couldn't check credits (${r.message})`, tone: "text-amber-500" };
 }
 
+function tikhubLabel(r: TikHubBalanceResult): BalanceLabel {
+  if (r.status === "ok") {
+    const total = r.balanceUsd + r.freeCreditUsd;
+    return {
+      text: `$${r.balanceUsd.toFixed(2)} balance + $${r.freeCreditUsd.toFixed(2)} free credit`,
+      tone: total <= 0 ? "text-red-500" : "text-foreground/70",
+    };
+  }
+  if (r.status === "invalid") return { text: "Token rejected by TikHub (invalid or revoked)", tone: "text-amber-500" };
+  return { text: `Couldn't check balance (${r.message})`, tone: "text-amber-500" };
+}
+
+function rocketLabel(r: RocketBalanceResult): BalanceLabel {
+  if (r.status === "ok") {
+    return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "text-red-500" : "text-foreground/70" };
+  }
+  if (r.status === "invalid") return { text: "Key rejected by RocketAPI (invalid or revoked)", tone: "text-amber-500" };
+  return { text: `Couldn't check usage (${r.message})`, tone: "text-amber-500" };
+}
+
 export default async function ApiManagementPage({
   searchParams,
 }: {
@@ -79,27 +102,40 @@ export default async function ApiManagementPage({
     return <LoginView error={error} />;
   }
 
-  const [settings, hikerStored, scStored, hikerStats, scStats, log] = await Promise.all([
-    getProviderSettings(),
-    getStoredKeys("hikerapi"),
-    getStoredKeys("scrapecreators"),
-    getProviderStats("hikerapi"),
-    getProviderStats("scrapecreators"),
-    getRecentLog(20),
-  ]);
-  const [usage, instaloaderOpen, hikerOpen] = await Promise.all([
+  const [settings, hikerStored, scStored, tikStored, rocketStored, hikerStats, scStats, tikStats, rocketStats, log] =
+    await Promise.all([
+      getProviderSettings(),
+      getStoredKeys("hikerapi"),
+      getStoredKeys("scrapecreators"),
+      getStoredKeys("tikhub"),
+      getStoredKeys("rocketapi"),
+      getProviderStats("hikerapi"),
+      getProviderStats("scrapecreators"),
+      getProviderStats("tikhub"),
+      getProviderStats("rocketapi"),
+      getRecentLog(20),
+    ]);
+  const [usage, ...circuits] = await Promise.all([
     getMonthlyUsage(),
-    isCircuitOpen("instaloader"),
-    isCircuitOpen("hikerapi"),
+    ...ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id)),
   ]);
-  const [hikerBalances, scBalances] = await Promise.all([
+  const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuits[i]])) as Record<
+    RouteProviderId,
+    boolean
+  >;
+  const [hikerBalances, scBalances, tikBalances, rocketBalances] = await Promise.all([
     Promise.all(hikerStored.map((k) => getKeyBalance(k.key))),
     Promise.all(scStored.map((k) => getScrapeCreatorsBalance(k.key))),
+    Promise.all(tikStored.map((k) => getTikHubBalance(k.key))),
+    Promise.all(rocketStored.map((k) => getRocketBalance(k.key))),
   ]);
 
-  const configured: Record<ApiProviderId, boolean> = {
+  const configured: Record<RouteProviderId, boolean> = {
     hikerapi: hikerStored.length > 0,
     scrapecreators: scStored.length > 0,
+    tikhub: tikStored.length > 0,
+    rocketapi: rocketStored.length > 0,
+    instaloader: getHybridConfig().instaloader.state === "ready",
   };
 
   return (
@@ -136,7 +172,7 @@ export default async function ApiManagementPage({
 
       <RoutingSection settings={settings} configured={configured} />
 
-      <HybridSection usage={usage} instaloaderOpen={instaloaderOpen} hikerOpen={hikerOpen} />
+      <HybridSection usage={usage} circuitOpen={circuitOpen} />
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <ProviderSection
@@ -154,6 +190,22 @@ export default async function ApiManagementPage({
           stored={scStored}
           balances={scBalances.map(scrapeCreatorsLabel)}
           balanceNote="Credits left are fetched from Scrape Creators' /v1/account/credit-balance each time you load this page."
+        />
+        <ProviderSection
+          provider="tikhub"
+          settings={settings}
+          stats={tikStats}
+          stored={tikStored}
+          balances={tikBalances.map(tikhubLabel)}
+          balanceNote="Balance and free credit (USD) come from TikHub's get_user_info each time you load this page. Instagram calls cost $0.001–$0.002 each."
+        />
+        <ProviderSection
+          provider="rocketapi"
+          settings={settings}
+          stats={rocketStats}
+          stored={rocketStored}
+          balances={rocketBalances.map(rocketLabel)}
+          balanceNote="Usage and requests left come from RocketAPI's /usage each time you load this page. Failed requests are not charged."
         />
       </div>
 
@@ -187,13 +239,13 @@ export default async function ApiManagementPage({
 
 function HybridSection({
   usage,
-  instaloaderOpen,
-  hikerOpen,
+  circuitOpen,
 }: {
   usage: MonthlyUsage | null;
-  instaloaderOpen: boolean;
-  hikerOpen: boolean;
+  circuitOpen: Record<RouteProviderId, boolean>;
 }) {
+  const instaloaderOpen = circuitOpen.instaloader;
+  const hikerOpen = circuitOpen.hikerapi;
   const config = getHybridConfig();
   const il = config.instaloader;
   const limit = config.hiker.monthlyUnitLimit;
@@ -206,11 +258,11 @@ function HybridSection({
         ? `Misconfigured — ${il.problem}`
         : instaloaderOpen
           ? "Circuit open — skipped for now after repeated failures"
-          : "Enabled (tried first for profile and posts, HikerAPI on failure)";
+          : "Ready (used for profile and posts at its position in the order above)";
 
   return (
     <section className="mt-6 rounded-2xl border border-border bg-surface p-5">
-      <h2 className="text-sm font-semibold text-foreground/80">Hybrid backend &amp; HikerAPI usage</h2>
+      <h2 className="text-sm font-semibold text-foreground/80">Hybrid backend &amp; provider usage</h2>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-4">
         <Stat label="Instaloader" value={instaloaderStatus} />
         <Stat label="HikerAPI circuit" value={hikerOpen ? "Open — calls paused" : "Closed (normal)"} />
@@ -219,9 +271,26 @@ function HybridSection({
           value={isSharedCacheAvailable() ? "Redis (shared across instances)" : "Not configured — per-instance only"}
         />
         <Stat
-          label="Calls per visitor request"
-          value={`HikerAPI max ${config.hiker.maxCallsPerRequest}`}
+          label="Calls per visitor request (max per provider)"
+          value={`HikerAPI ${config.hiker.maxCallsPerRequest} · TikHub / RocketAPI ${config.maxCallsPerRequest}`}
         />
+        <Stat
+          label="Circuits"
+          value={(["scrapecreators", "tikhub", "rocketapi"] as const)
+            .map((id) => `${PROVIDER_LABELS[id]}: ${circuitOpen[id] ? "OPEN" : "closed"}`)
+            .join(" · ")}
+        />
+        {usage?.paid.map((u) => (
+          <Stat
+            key={u.provider}
+            label={`${PROVIDER_LABELS[u.provider]} ${usage.month} (estimated)`}
+            value={
+              u.estimatedUsd !== null
+                ? `${u.callsTotal.toLocaleString()} calls · ~$${u.estimatedUsd.toFixed(3)}`
+                : `${u.callsTotal.toLocaleString()} calls (no published per-request price)`
+            }
+          />
+        ))}
         <Stat
           label={`HikerAPI units ${usage?.month ?? "this month"} (estimated)`}
           value={
@@ -283,51 +352,70 @@ function RoutingSection({
   configured,
 }: {
   settings: ApiProviderSettings;
-  configured: Record<ApiProviderId, boolean>;
+  configured: Record<RouteProviderId, boolean>;
 }) {
-  const fallback = otherProvider(settings.primary);
   const inputCls = "rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none";
+  const total = ROUTE_PROVIDER_IDS.length;
+  const active = settings.order.filter((id) => settings.enabled[id] && configured[id]);
+  const rowStatus = (id: RouteProviderId): string => {
+    if (id === "instaloader") {
+      const state = getHybridConfig().instaloader.state;
+      return state === "ready" ? "Ready" : state === "disabled" ? "Off (INSTALOADER_ENABLED)" : "Misconfigured";
+    }
+    return configured[id] ? "Key added" : "No key";
+  };
+
   return (
     <section className="mt-6 rounded-2xl border border-border bg-surface p-5">
-      <h2 className="text-sm font-semibold text-foreground/80">Provider priority</h2>
+      <h2 className="text-sm font-semibold text-foreground/80">Provider priority &amp; failover</h2>
       <p className="mt-1 text-sm text-foreground/60">
-        Primary: <strong>{PROVIDER_LABELS[settings.primary]}</strong> · Fallback:{" "}
-        <strong>
-          {settings.fallbackEnabled ? PROVIDER_LABELS[fallback] : `${PROVIDER_LABELS[fallback]} (off)`}
-        </strong>
+        Every lookup tries providers in this order and moves to the next only if one fails (timeout, rate
+        limit, empty balance, error). Currently active, in order:{" "}
+        <strong>{active.length > 0 ? active.map((id) => PROVIDER_LABELS[id]).join(" → ") : "none"}</strong>
       </p>
-      <form
-        action="/admin/api-management/settings"
-        method="POST"
-        className="mt-4 grid items-start gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3"
-      >
-        <label className="flex flex-col gap-1 text-xs font-medium text-foreground/60">
-          Primary provider (the other becomes the Fallback automatically)
-          <select name="primary" defaultValue={settings.primary} className={inputCls}>
-            {PROVIDER_IDS.map((id) => (
-              <option key={id} value={id}>
-                {PROVIDER_LABELS[id]}
-                {!configured[id] ? " — no key" : ""}
+      <form action="/admin/api-management/settings" method="POST" className="mt-4 flex flex-col gap-4">
+        <ul className="grid gap-2 lg:grid-cols-2">
+          {ROUTE_PROVIDER_IDS.map((id) => (
+            <li
+              key={id}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-surface-muted/50 px-4 py-3"
+            >
+              <select
+                name={`priority_${id}`}
+                defaultValue={String(settings.order.indexOf(id) + 1)}
+                className={inputCls}
+                aria-label={`${PROVIDER_LABELS[id]} priority`}
+              >
+                {RANK_LABELS.slice(0, total).map((label, i) => (
+                  <option key={label} value={i + 1}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="min-w-28 text-sm font-semibold">{PROVIDER_LABELS[id]}</span>
+              <span className="text-xs text-foreground/50">{rowStatus(id)}</span>
+              <label className="ml-auto flex items-center gap-2 text-sm">
+                <input type="checkbox" name={`enabled_${id}`} defaultChecked={settings.enabled[id]} />
+                Enabled
+              </label>
+            </li>
+          ))}
+        </ul>
+        <label className="flex max-w-md flex-col gap-1 text-xs font-medium text-foreground/60">
+          Providers tried per lookup (1 = no failover)
+          <select name="maxProviders" defaultValue={String(settings.maxProviders)} className={inputCls}>
+            {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {n === 1 ? "1 — Primary only, no failover" : `${n} — Primary + ${n - 1} backup${n > 2 ? "s" : ""}`}
               </option>
             ))}
           </select>
         </label>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="fallbackEnabled" defaultChecked={settings.fallbackEnabled} className="mt-1" />
-          Automatically fail over to the Fallback provider on timeouts, rate limits, credit exhaustion and
-          5xx errors
-        </label>
-        <div className="flex flex-col gap-2">
-          {PROVIDER_IDS.map((id) => (
-            <label key={id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name={`enabled_${id}`} defaultChecked={settings.enabled[id]} />
-              {PROVIDER_LABELS[id]} enabled
-            </label>
-          ))}
-        </div>
-        <p className="text-xs text-foreground/50 md:col-span-2 xl:col-span-3">
-          A disabled or key-less provider can&apos;t be Primary. Scrape Creators has no Stories endpoint, so
-          Story lookups always use HikerAPI while it&apos;s enabled and configured.
+        <p className="text-xs text-foreground/50">
+          A disabled or key-less provider is skipped, and each position must be used by exactly one provider.
+          Scrape Creators has no Stories endpoint, and Instaloader can only do profile and posts, so they are
+          skipped for the lookups they can&apos;t serve and the next provider in the order takes over. At
+          least one keyed provider must stay enabled.
         </p>
         <button
           type="submit"
@@ -340,9 +428,11 @@ function RoutingSection({
   );
 }
 
-function roleOf(settings: ApiProviderSettings, id: ApiProviderId): string {
-  if (settings.primary === id) return "Primary";
-  return settings.fallbackEnabled ? "Fallback" : "Fallback (off)";
+function roleOf(settings: ApiProviderSettings, id: RouteProviderId): string {
+  if (!settings.enabled[id]) return "Disabled";
+  const rank = settings.order.indexOf(id);
+  const label = RANK_LABELS[rank] ?? `${rank + 1}th`;
+  return rank < settings.maxProviders ? label : `${label} (beyond failover depth)`;
 }
 
 function ProviderSection({
@@ -403,6 +493,9 @@ function ProviderSection({
           label="Fallback attempts / recoveries"
           value={stats ? `${stats.fallbackAttempts} / ${stats.fallbackRecoveries}` : "n/a"}
         />
+        {provider === "tikhub" && (
+          <Stat label="Pricing" value="$0.001 profile · $0.002 stories/posts/highlights" />
+        )}
         {provider === "scrapecreators" && (
           <>
             <Stat
@@ -441,7 +534,7 @@ function ProviderSection({
             type="text"
             name="key"
             required
-            placeholder={`${label} API key`}
+            placeholder={provider === "tikhub" ? "TikHub API token" : `${label} API key`}
             className="min-w-0 flex-1 rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none"
             autoComplete="off"
             spellCheck={false}

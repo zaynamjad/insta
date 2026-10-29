@@ -3,16 +3,18 @@ import { PublicWebStoryProvider } from "./public-web-provider";
 import { HikerApiStoryProvider } from "./hikerapi-provider";
 import { ScrapeCreatorsStoryProvider } from "./scrapecreators-provider";
 import { InstaloaderStoryProvider } from "./instaloader-provider";
+import { TikHubStoryProvider } from "./tikhub-provider";
+import { RocketApiStoryProvider } from "./rocketapi-provider";
 import { CallBudget } from "./call-budget";
 import { getHybridConfig } from "./hybrid-config";
 import { RoutedStoryProvider, type RoutingSnapshot, type RouteClients } from "./provider-router";
 import { getAllApiKeys } from "./key-store";
-import { getProviderSettings } from "./provider-settings";
+import { getProviderSettings, PROVIDER_IDS } from "./provider-settings";
 
 export type { StoryProvider } from "./provider";
 export { ProviderError } from "./provider";
 
-// Stateless clients are shared; HikerAPI is rebuilt per request in `getProvider` because it carries that request's call budget.
+// Stateless clients are shared; the metered ones are rebuilt per request in `getProvider` because each carries that request's call budget.
 const scrapeCreators = new ScrapeCreatorsStoryProvider();
 const instaloader = new InstaloaderStoryProvider();
 const publicWebProvider = new PublicWebStoryProvider();
@@ -23,45 +25,46 @@ let warnedInstaloaderConfig = false;
  * lookups. Everything downstream (route handlers, `/profile/[username]`)
  * depends only on the `StoryProvider` interface.
  *
- * When at least one API provider is enabled and has a key — HikerAPI
- * and/or Scrape Creators, keys from the admin dashboard (Global Config)
- * and/or env vars — returns a `RoutedStoryProvider` that calls the
- * dashboard-selected Primary and fails over to the other provider on
- * retryable errors (see `provider-router.ts`). With only HikerAPI
- * configured that is exactly the previous HikerAPI-only behavior.
+ * When at least one provider is enabled and usable — an API key from the
+ * admin dashboard (Global Config) for HikerAPI, Scrape Creators, TikHub or
+ * RocketAPI, or Instaloader switched on — returns a `RoutedStoryProvider`
+ * that walks the dashboard's ranked provider list (1st, 2nd, 3rd, …) and
+ * fails over down it on retryable errors (see `provider-router.ts`).
  * Otherwise falls back to `PublicWebStoryProvider` (profile metadata only,
  * stories always empty).
  *
- * Deliberately not cached: provider selection and keys are re-read every
- * call so a dashboard change applies to the next request, not the next
- * cold start. The returned provider holds the configuration read here, so
- * a request that makes several calls (e.g. lookupPosts) stays consistent
- * even if an admin saves new settings mid-request.
+ * Deliberately not cached: provider order and keys are re-read every call
+ * so a dashboard change applies to the next request, not the next cold
+ * start. The returned provider holds the configuration read here, so a
+ * request that makes several calls (e.g. lookupPosts) stays consistent even
+ * if an admin saves new settings mid-request.
  */
 export async function getProvider(): Promise<StoryProvider> {
-  const [settings, hikerKeys, scKeys] = await Promise.all([
+  const [settings, ...keyLists] = await Promise.all([
     getProviderSettings(),
-    getAllApiKeys("hikerapi"),
-    getAllApiKeys("scrapecreators"),
+    ...PROVIDER_IDS.map((id) => getAllApiKeys(id)),
   ]);
   const config = getHybridConfig();
   if (config.instaloader.state === "misconfigured" && !warnedInstaloaderConfig) {
     warnedInstaloaderConfig = true;
     console.error(`[story] Instaloader is enabled but misconfigured and will be skipped: ${config.instaloader.problem}`);
   }
-  const snapshot: RoutingSnapshot = {
-    settings,
-    configured: { hikerapi: hikerKeys.length > 0, scrapecreators: scKeys.length > 0 },
-    instaloaderReady: config.instaloader.state === "ready",
-  };
+
+  const configured = Object.fromEntries([
+    ...PROVIDER_IDS.map((id, i) => [id, keyLists[i].length > 0] as const),
+    ["instaloader", config.instaloader.state === "ready"] as const,
+  ]) as RoutingSnapshot["configured"];
+  const snapshot: RoutingSnapshot = { settings, configured };
+
   const clients: RouteClients = {
+    instaloader,
     hikerapi: new HikerApiStoryProvider(new CallBudget(config.hiker.maxCallsPerRequest, "HikerAPI")),
     scrapecreators: scrapeCreators,
-    instaloader,
+    tikhub: new TikHubStoryProvider(new CallBudget(config.maxCallsPerRequest, "TikHub")),
+    rocketapi: new RocketApiStoryProvider(new CallBudget(config.maxCallsPerRequest, "RocketAPI")),
   };
 
-  const anyUsable =
-    (settings.enabled.hikerapi && snapshot.configured.hikerapi) ||
-    (settings.enabled.scrapecreators && snapshot.configured.scrapecreators);
+  // Instaloader alone can't serve Stories or Highlights, so at least one keyed provider is required to route at all.
+  const anyUsable = PROVIDER_IDS.some((id) => settings.enabled[id] && configured[id]);
   return anyUsable ? new RoutedStoryProvider(snapshot, clients) : publicWebProvider;
 }

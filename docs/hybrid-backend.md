@@ -14,8 +14,8 @@ search / tab open
   → shared cache lookup (Redis)                 (shared-cache.ts, lookup-support.ts)
   → request deduplication (Redis lock)          (shared-cache.ts)
   → feature-specific provider router            (provider-router.ts)
-       → Instaloader (profile, posts) — only when enabled and its circuit is closed
-       → HikerAPI / Scrape Creators per the admin Primary/Fallback settings
+       → the admin-ranked provider chain: 1st → 2nd → 3rd … (up to "providers tried per lookup")
+            Instaloader · Scrape Creators · HikerAPI · TikHub · RocketAPI
   → normalization into the existing response schema
   → cache successful results only               (TTL per feature)
   → existing frontend-compatible JSON
@@ -24,6 +24,37 @@ search / tab open
 Everything lives inside the existing Next.js/Vercel project. The one new
 runtime is a small **Python Vercel Function** (`api/ig_fetch.py`); there is no
 external worker.
+
+## Ranked provider chain
+
+All five data sources sit in **one ordered list**, chosen on `/admin/api-management`
+under "Provider priority & failover": each provider gets a position (1st =
+Primary, 2nd = Secondary, 3rd, 4th, 5th) and an Enabled switch, and a single
+setting says how many providers one lookup may try (1 = no failover).
+
+For every lookup the router walks the list and keeps providers that are
+enabled, have credentials (or, for Instaloader, are switched on and correctly
+configured) and actually support that operation, then tries the first
+`providersTried` of them in order. It moves to the next only after a
+*retryable* failure (timeout, 429, empty balance, 5xx, login wall, malformed
+response). Invalid input and definitive answers (including "not found") stop
+the chain, each provider is tried at most once per lookup, a provider whose
+circuit is open is skipped, and each paid provider has its own per-request call
+budget. So "1st fails → 2nd fails → 3rd answers" costs at most one failed
+attempt per provider, never a loop.
+
+- **Default order:** Instaloader (off unless `INSTALOADER_ENABLED=true`) → Scrape Creators → HikerAPI → TikHub → RocketAPI; up to 3 tried. TikHub and RocketAPI only join once a key is added.
+- **Existing saved settings keep working:** the old `primary` + `fallbackEnabled` pair is converted (Primary first, the other original provider second, 2 tried or 1 if failover was off) until the admin saves the new form.
+- **Stories** skip providers without a Stories endpoint (Scrape Creators; Instaloader), so for a Stories lookup the chain is effectively "the next ranked provider that has one".
+- A save is rejected unless at least one enabled provider has an API key.
+
+### TikHub (tikhub.io)
+
+GET + `Authorization: Bearer <token>` against `https://api.tikhub.io`. Prices published in its docs: profile (`v1/fetch_user_info_by_username_v2`) $0.001; Stories, posts, highlights, highlight items and single post (`v2/…`) $0.002 each — so profile + Stories is $0.003. Stories, posts and highlights accept the username directly (a cached user id is used when we have one). Credits left: `GET /api/v1/tikhub/user/get_user_info` → `balance` and `free_credit` in USD, shown on the admin page per key. Posts and Reels come from one call (Instagram's feed marks Reels with `product_type: "clips"`).
+
+### RocketAPI (rocketapi.io)
+
+POST `https://v1.rocketapi.io/<method>` with `Authorization: Token <key>`; the answer is wrapped as `{status:"done", response:{status_code, body}}` where `status_code` is Instagram's. Endpoints: `instagram/user/get_web_profile_info`, `…/get_stories` (ids), `…/get_media_by_username`, `…/get_highlights` (id), `instagram/highlight/get_stories` (ids), `instagram/media/get_info_by_shortcode`. Stories and Highlights need a numeric user id, so without a cached one it first fetches the profile (one extra call). Credits left: `GET /usage` plus the `x-ratelimit-requests-remaining/-limit` headers; the `/usage` body's field names are not published, so it is read by meaning and otherwise shown as raw numbers. RocketAPI publishes no per-request price, so only call counts are metered, and it states failed requests are not charged.
 
 ## Files
 
@@ -37,11 +68,14 @@ Created:
 - `src/lib/story/instaloader-provider.ts` — client for the Python function.
 - `src/lib/story/circuit-breaker.ts` — Redis-backed per-provider circuit breaker.
 - `src/lib/story/call-budget.ts` — per-visitor-request cap on paid HTTP calls.
-- `src/lib/story/usage.ts` — HikerAPI billable-unit metering, monthly thresholds, cache hit/miss metrics.
+- `src/lib/story/usage.ts` — HikerAPI billable-unit metering, monthly thresholds, TikHub USD / RocketAPI call metering, cache hit/miss metrics.
+- `src/lib/story/tikhub-provider.ts`, `rocketapi-provider.ts` — the two newer providers; `tikhub-balance.ts`, `rocketapi-balance.ts` — credits left.
+- `src/lib/story/instagram-normalize.ts` — shared, tolerant normalizer for the Instagram JSON those two vendors pass through (mobile-app and web/GraphQL shapes); an unrecognised response is an error, never an empty result.
 - Tests: `shared-cache`, `hybrid-router`, `lookup`, `hikerapi-provider`, `instaloader` (+ `fake-redis.ts` helper).
 
 Modified:
-- `provider-router.ts` (Instaloader tier, `getStories`, circuit breaker, fallback reasons),
+- `provider-settings.ts` (ranked `order` + `maxProviders` + per-provider `enabled`, legacy-settings conversion), the admin page and its `settings` / `test` routes (priority table, credits left, TikHub and RocketAPI cards, usage),
+- `provider-router.ts` (one ranked chain including Instaloader, `getStories`, circuit breaker, fallback reasons),
   `provider.ts` (optional `getStories`, `RequestHints`), `index.ts` (per-request clients and budget),
   `hikerapi-provider.ts` (budget, metering, `getStories` by id, failures no longer become empty lists),
   `scrapecreators-provider.ts` (passes through the numeric user id when present),
@@ -54,11 +88,11 @@ Modified:
 
 | Feature | Cache | Provider order |
 |---|---|---|
-| Profile metadata + picture | `profile:v1:<user>`, 6 h | Instaloader (if enabled) → admin Primary → Fallback |
-| Active Stories | `stories:v1:<user>`, 2 min | **HikerAPI only** (Scrape Creators has no Stories endpoint; Instaloader cannot do them anonymously). Fetched by user id when known. |
-| Posts, Photos, Videos, Reels | `posts:v1:<user>`, 30 min | Instaloader (if enabled) → admin Primary → Fallback. One list; the UI filters by `isReel`. |
-| Highlights tray | `highlights:v1:<user>`, 6 h | Admin Primary → Fallback (Instaloader cannot do these anonymously) |
-| One highlight / one post by URL | `…:v1:<id>`, 1 h | Admin Primary → Fallback |
+| Profile metadata + picture | `profile:v1:<user>`, 6 h | The ranked chain (Instaloader first only if it is ranked first and switched on) |
+| Active Stories | `stories:v1:<user>`, 2 min | The ranked chain **minus** Scrape Creators and Instaloader (no anonymous Stories): HikerAPI, TikHub, RocketAPI in rank order. Fetched by user id when known. |
+| Posts, Photos, Videos, Reels | `posts:v1:<user>`, 30 min | The ranked chain. One list; the UI filters by `isReel`. |
+| Highlights tray | `highlights:v1:<user>`, 6 h | The ranked chain minus Instaloader |
+| One highlight / one post by URL | `…:v1:<id>`, 1 h | The ranked chain minus Instaloader |
 | "Not found" | 30 s | — |
 | Private profile, empty lists | 10 min | — |
 
@@ -66,7 +100,7 @@ Rules applied to every request:
 - A cached answer is returned without any provider call.
 - Instaloader is tried only for what it can serve, only when enabled and configured, and only while its circuit is closed.
 - Invalid usernames are rejected before the cache or any provider is touched. A non-retryable provider error (invalid input, bad credentials) never triggers a fallback. A confirmed "no such profile" is a definitive answer and is not second-guessed with a paid call.
-- After an Instaloader failure there is **one** paid call (plus the existing admin Fallback only if that paid call itself fails retryably). No loops.
+- Each provider is tried at most once per lookup, in the admin's rank order, up to "providers tried per lookup". No loops.
 - Failures, timeouts, rate limits and malformed answers are never cached. A non-OK answer from HikerAPI's posts/highlights endpoints is an error, not an empty list.
 
 ## Cache and de-duplication
@@ -124,12 +158,14 @@ Expected effect on HikerAPI units (before → after, **calculated, not measured*
 | `INSTALOADER_URL` | `https://$VERCEL_PROJECT_PRODUCTION_URL/api/ig_fetch/` | Only needed outside Vercel. Must be https (localhost may use http). |
 | `INSTALOADER_TIMEOUT_MS` | 5000 | Per-request timeout, both in the client and inside the function. |
 | `CACHE_TTL_PROFILE_S` / `_STORIES_S` / `_POSTS_S` / `_HIGHLIGHTS_S` / `_MEDIA_S` / `_NEGATIVE_S` / `_SHORT_S` | 21600 / 120 / 1800 / 21600 / 3600 / 30 / 600 | Cache lifetimes in seconds. |
-| `HIKERAPI_MAX_CALLS_PER_REQUEST` | 4 | Paid HTTP calls per visitor request. |
+| `HIKERAPI_MAX_CALLS_PER_REQUEST` | 4 | HikerAPI HTTP calls per visitor request. |
+| `PROVIDER_MAX_CALLS_PER_REQUEST` | 4 | The same cap for TikHub and RocketAPI (each has its own budget). |
 | `HIKERAPI_MONTHLY_UNIT_LIMIT` | 0 (off) | Estimated billable units per month, for alerts. |
 | `BREAKER_FAILURE_THRESHOLD` / `_FAILURE_WINDOW_S` / `_OPEN_S` | 3 / 60 / 300 | Circuit breaker. |
 
-HikerAPI keys remain managed in the admin panel (`/admin/api-management`);
-this change does not read a `HIKER_API_KEY` environment variable. Enabled but
+All provider keys (HikerAPI, Scrape Creators, TikHub, RocketAPI) are managed in
+the admin panel (`/admin/api-management`); no provider key is read from an
+environment variable. The provider order is also set there, not in env. Enabled but
 misconfigured Instaloader is skipped (logged once, shown in the admin page);
 it never breaks a request.
 
@@ -163,6 +199,9 @@ a residential IP as a control):
 - No live end-to-end search through the app was run: the public search endpoint requires a reCAPTCHA token and the provider keys live in the admin panel. The provider, router, cache, metering and lookup logic are covered by mocked tests only.
 - `/v1/user/medias/chunk` is marked deprecated by HikerAPI and may 404 for accounts that have posts; that is now an error (and a fallback trigger) instead of a cached empty list. Moving to `/g2/user/medias` needs a live key to verify and was not done.
 - Whether Scrape Creators' profile response includes the numeric `id` is unverified; without it the Stories step still works but costs the old 3 units.
+- **TikHub and RocketAPI were built from their published endpoint docs and RocketAPI's official Python SDK, not from live responses.** Neither vendor documents the response bodies (TikHub types `data` as a string; RocketAPI's examples don't load), so the normalizer accepts the two Instagram shapes they pass through and fails loudly (retryable error → next provider) on anything else. Tests use mocked responses in those shapes. **Before relying on either, run one search per feature with a real key** and watch the admin request log; any "unexpected … response" error names what to adjust.
+- Whether TikHub's `fetch_user_posts` / RocketAPI's `get_media_by_username` include Reels in the same list is assumed (Instagram's user feed does). If the Reels tab stays empty, add the vendors' dedicated reels endpoints.
+- TikHub's `get_user_info` and RocketAPI's `/usage` carry no published price, so they are called on every admin page load for credits-left; if either vendor turns out to bill them, switch the page to the "Test connection" button only.
 - Circuit-breaker recovery is time-based (no single half-open probe): after the open period a fresh run of failures is needed to re-open it.
 
 ## Deploying

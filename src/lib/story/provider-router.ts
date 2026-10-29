@@ -1,7 +1,6 @@
 import type { StoryProvider, RequestHints } from "./provider";
 import { ProviderError } from "./provider";
-import type { ApiProviderId } from "./key-store";
-import { planProviders, providerLabel, type ApiProviderSettings } from "./provider-settings";
+import { planProviders, providerLabel, type ApiProviderSettings, type RouteProviderId } from "./provider-settings";
 import { recordAttempt, type ProviderAttemptRecord } from "./provider-stats";
 import { CallBudgetError } from "./call-budget";
 import { isCircuitOpen, recordProviderFailure, recordProviderSuccess } from "./circuit-breaker";
@@ -19,22 +18,27 @@ export type StoryOperation =
   | "getHighlights"
   | "getHighlightItems";
 
+const ALL_OPERATIONS: StoryOperation[] = [
+  "getProfile",
+  "getStories",
+  "getBasicProfile",
+  "getPosts",
+  "getPostByShortcode",
+  "getHighlights",
+  "getHighlightItems",
+];
+
 /**
- * Which operations each provider genuinely supports. Scrape Creators has no
- * Stories endpoint, so `getProfile` (profile + Stories) is HikerAPI-only —
- * it is skipped for Scrape Creators rather than answered with a fake empty
- * Stories list.
+ * Which operations each provider genuinely supports. A provider that lacks
+ * one is skipped for it rather than answered with a fake empty result:
+ * Scrape Creators has no Stories endpoint, and the keyless Instaloader tier
+ * can only do what Instagram serves without a login — profile metadata and
+ * the first page of posts — so Stories, Highlights and single items by URL
+ * go to the paid providers.
  */
-export const SUPPORTED_OPERATIONS: Record<ApiProviderId, ReadonlySet<StoryOperation>> = {
-  hikerapi: new Set<StoryOperation>([
-    "getProfile",
-    "getStories",
-    "getBasicProfile",
-    "getPosts",
-    "getPostByShortcode",
-    "getHighlights",
-    "getHighlightItems",
-  ]),
+export const SUPPORTED_OPERATIONS: Record<RouteProviderId, ReadonlySet<StoryOperation>> = {
+  instaloader: new Set<StoryOperation>(["getBasicProfile", "getPosts"]),
+  hikerapi: new Set<StoryOperation>(ALL_OPERATIONS),
   scrapecreators: new Set<StoryOperation>([
     "getBasicProfile",
     "getPosts",
@@ -42,31 +46,20 @@ export const SUPPORTED_OPERATIONS: Record<ApiProviderId, ReadonlySet<StoryOperat
     "getHighlights",
     "getHighlightItems",
   ]),
+  tikhub: new Set<StoryOperation>(ALL_OPERATIONS),
+  rocketapi: new Set<StoryOperation>(ALL_OPERATIONS),
 };
-
-/**
- * What the keyless Instaloader tier can serve anonymously. Stories and
- * Highlights need an Instagram login, and a single post/highlight by URL is
- * not offered, so those go straight to the paid providers.
- */
-export const INSTALOADER_OPERATIONS: ReadonlySet<StoryOperation> = new Set<StoryOperation>([
-  "getBasicProfile",
-  "getPosts",
-]);
 
 /** The configuration a request started with; later dashboard changes don't affect it. */
 export interface RoutingSnapshot {
   settings: ApiProviderSettings;
-  configured: Record<ApiProviderId, boolean>;
-  /** True when Instaloader is enabled and correctly configured (see `hybrid-config`). */
-  instaloaderReady?: boolean;
+  /** Has credentials (or, for Instaloader, is switched on and correctly configured). */
+  configured: Record<RouteProviderId, boolean>;
 }
 
-export type RouteClients = Record<ApiProviderId, StoryProvider> & { instaloader?: StoryProvider };
+export type RouteClients = Record<RouteProviderId, StoryProvider>;
 
 export type AttemptRecorder = (rec: ProviderAttemptRecord) => Promise<void>;
-
-type RouteProviderId = ApiProviderId | "instaloader";
 
 // Simultaneous identical requests (same operation, argument and provider
 // plan) share one upstream call instead of each spending credits.
@@ -75,11 +68,12 @@ const inFlight = new Map<string, Promise<unknown>>();
 /**
  * The one `StoryProvider` the rest of the app talks to when any API
  * provider is configured. Per operation it asks `planProviders` for the
- * ordered Primary → Fallback list, calls the first, and moves to the next
- * only when the failure is explicitly `retryable` (timeout, network, 429,
- * 402, 5xx). A definitive answer — including "not found" (null) — or a
- * non-retryable error (invalid input, bad credentials) is returned/thrown
- * as-is. The chain has at most two providers and never loops.
+ * admin-ranked chain (1st, 2nd, 3rd, … up to `maxProviders`), calls the
+ * first, and moves to the next only when the failure is explicitly
+ * `retryable` (timeout, network, 429, 402, 5xx, login wall). A definitive
+ * answer — including "not found" (null) — or a non-retryable error
+ * (invalid input) is returned/thrown as-is. Each provider is tried at most
+ * once per lookup and the chain never loops.
  */
 export class RoutedStoryProvider implements StoryProvider {
   constructor(
@@ -121,13 +115,9 @@ export class RoutedStoryProvider implements StoryProvider {
   }
 
   private run<T>(op: StoryOperation, arg: string, call: (p: StoryProvider) => Promise<T>): Promise<T> {
-    const paid = planProviders(this.snapshot.settings, this.snapshot.configured, (id) =>
+    const plan = planProviders(this.snapshot.settings, this.snapshot.configured, (id) =>
       SUPPORTED_OPERATIONS[id].has(op),
     );
-    // Instaloader goes first, but only for what it can really serve and only when it is switched on.
-    const tryInstaloader =
-      !!this.snapshot.instaloaderReady && !!this.clients.instaloader && INSTALOADER_OPERATIONS.has(op);
-    const plan: RouteProviderId[] = tryInstaloader ? ["instaloader", ...paid] : paid;
     if (plan.length === 0) {
       return Promise.reject(
         new ProviderError("No enabled provider supports this operation.", "CONTENT_UNAVAILABLE"),

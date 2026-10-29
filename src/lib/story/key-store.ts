@@ -14,7 +14,7 @@ import { writeGlobalConfigItem } from "@/lib/global-config-write";
  * original HikerAPI item (`hikerApiKeys`) is untouched, and every function
  * defaults to HikerAPI so pre-existing callers behave exactly as before.
  */
-export type ApiProviderId = "hikerapi" | "scrapecreators";
+export type ApiProviderId = "hikerapi" | "scrapecreators" | "tikhub" | "rocketapi";
 
 export interface StoredApiKey {
   id: string;
@@ -29,6 +29,8 @@ export type StoredHikerApiKey = StoredApiKey;
 const STORE_KEYS: Record<ApiProviderId, string> = {
   hikerapi: "hikerApiKeys",
   scrapecreators: "scrapeCreatorsKeys",
+  tikhub: "tikHubKeys",
+  rocketapi: "rocketApiKeys",
 };
 
 function isStoredKey(value: unknown): value is StoredApiKey {

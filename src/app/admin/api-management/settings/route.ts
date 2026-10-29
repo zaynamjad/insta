@@ -1,19 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
 import { getAllApiKeys } from "@/lib/story/key-store";
+import { getInstaloaderStatus } from "@/lib/story/hybrid-config";
 import {
-  isProviderId,
+  PROVIDER_IDS,
+  ROUTE_PROVIDER_IDS,
   validateProviderSettings,
   writeProviderSettings,
   type ApiProviderSettings,
+  type RouteProviderId,
 } from "@/lib/story/provider-settings";
 
 export const runtime = "nodejs";
 
 /**
- * Saves Primary provider, failover on/off and per-provider enable switches.
- * The Fallback is never submitted: it is always the other provider, so the
- * two can't be assigned the same role.
+ * Saves the ranked provider chain: each provider's priority (1 = Primary,
+ * 2 = Secondary, 3, …), how many providers one lookup may try (1 = no
+ * failover), and per-provider enable switches. Priorities must be distinct
+ * so the order is unambiguous.
  */
 export async function POST(req: NextRequest) {
   const session = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
@@ -22,24 +26,36 @@ export async function POST(req: NextRequest) {
   }
 
   const form = await req.formData();
-  const primary = form.get("primary");
-  if (!isProviderId(primary)) return redirectTo(req, { error: "Choose a valid Primary provider." });
+  const total = ROUTE_PROVIDER_IDS.length;
+
+  const ranked = ROUTE_PROVIDER_IDS.map((id) => ({ id, rank: Number(form.get(`priority_${id}`)) }));
+  if (ranked.some((r) => !Number.isInteger(r.rank) || r.rank < 1 || r.rank > total)) {
+    return redirectTo(req, { error: `Every provider needs a priority from 1 to ${total}.` });
+  }
+  if (new Set(ranked.map((r) => r.rank)).size !== total) {
+    return redirectTo(req, { error: "Each provider needs its own priority — two providers can't share the same position." });
+  }
+
+  const maxProviders = Number(form.get("maxProviders"));
+  if (!Number.isInteger(maxProviders) || maxProviders < 1 || maxProviders > total) {
+    return redirectTo(req, { error: `Providers tried per lookup must be between 1 and ${total}.` });
+  }
 
   const settings: ApiProviderSettings = {
-    primary,
-    fallbackEnabled: form.get("fallbackEnabled") === "on",
-    enabled: {
-      hikerapi: form.get("enabled_hikerapi") === "on",
-      scrapecreators: form.get("enabled_scrapecreators") === "on",
-    },
+    order: [...ranked].sort((a, b) => a.rank - b.rank).map((r) => r.id),
+    maxProviders,
+    enabled: Object.fromEntries(
+      ROUTE_PROVIDER_IDS.map((id) => [id, form.get(`enabled_${id}`) === "on"]),
+    ) as Record<RouteProviderId, boolean>,
   };
 
   try {
-    const [hiker, sc] = await Promise.all([getAllApiKeys("hikerapi"), getAllApiKeys("scrapecreators")]);
-    const problem = validateProviderSettings(settings, {
-      hikerapi: hiker.length > 0,
-      scrapecreators: sc.length > 0,
-    });
+    const keyLists = await Promise.all(PROVIDER_IDS.map((id) => getAllApiKeys(id)));
+    const configured = {
+      ...Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, keyLists[i].length > 0])),
+      instaloader: getInstaloaderStatus().state === "ready",
+    } as Record<RouteProviderId, boolean>;
+    const problem = validateProviderSettings(settings, configured);
     if (problem) return redirectTo(req, { error: problem });
 
     await writeProviderSettings(settings);
@@ -47,7 +63,7 @@ export async function POST(req: NextRequest) {
     return redirectTo(req, { error: err instanceof Error ? err.message : "Failed to save settings." });
   }
 
-  return redirectTo(req, { notice: "Provider settings saved. They apply to the next request." });
+  return redirectTo(req, { notice: "Provider order saved. It applies to the next request." });
 }
 
 function redirectTo(req: NextRequest, params: { error?: string; notice?: string }) {

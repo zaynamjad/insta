@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RoutedStoryProvider, type RoutingSnapshot } from "../provider-router";
+import { RoutedStoryProvider, type RouteClients } from "../provider-router";
 import { ProviderError, type StoryProvider } from "../provider";
-import { DEFAULT_PROVIDER_SETTINGS, type ApiProviderSettings } from "../provider-settings";
+import {
+  DEFAULT_PROVIDER_SETTINGS,
+  ROUTE_PROVIDER_IDS,
+  type ApiProviderSettings,
+  type RouteProviderId,
+} from "../provider-settings";
 import type { ProviderAttemptRecord } from "../provider-stats";
 import { resetBreakersForTests } from "../circuit-breaker";
 import type { Profile } from "@/types/profile";
@@ -31,6 +36,7 @@ function client(over: Partial<StoryProvider> = {}): StoryProvider {
   return {
     getProfile: vi.fn(async (u: string) => profile(u)),
     getBasicProfile: vi.fn(async (u: string) => profile(u)),
+    getStories: vi.fn(async () => []),
     getPosts: vi.fn(async () => []),
     getPostByShortcode: vi.fn(async () => null),
     getHighlights: vi.fn(async () => []),
@@ -39,20 +45,30 @@ function client(over: Partial<StoryProvider> = {}): StoryProvider {
   };
 }
 
+const cfg = (...ids: RouteProviderId[]) =>
+  Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, ids.includes(id)])) as Record<RouteProviderId, boolean>;
+
+const hikerFirst: RouteProviderId[] = ["hikerapi", "scrapecreators", "instaloader", "tikhub", "rocketapi"];
+const scFirst: RouteProviderId[] = ["scrapecreators", "hikerapi", "instaloader", "tikhub", "rocketapi"];
+
 function setup(
   hiker: StoryProvider,
   sc: StoryProvider,
   over: Partial<ApiProviderSettings> = {},
-  configured = { hikerapi: true, scrapecreators: true },
+  configured = cfg("hikerapi", "scrapecreators"),
 ) {
   const records: ProviderAttemptRecord[] = [];
-  const snapshot: RoutingSnapshot = {
-    settings: { ...DEFAULT_PROVIDER_SETTINGS, primary: "hikerapi", enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled }, ...over },
-    configured,
-  };
-  const router = new RoutedStoryProvider(snapshot, { hikerapi: hiker, scrapecreators: sc }, async (r) => {
-    records.push(r);
-  });
+  const clients: RouteClients = { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() };
+  const router = new RoutedStoryProvider(
+    {
+      settings: { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled }, ...over },
+      configured,
+    },
+    clients,
+    async (r) => {
+      records.push(r);
+    },
+  );
   return { router, records };
 }
 
@@ -60,7 +76,7 @@ const timeout = () => new ProviderError("timed out", "UPSTREAM_TIMEOUT", undefin
 const rateLimited = () => new ProviderError("429", "RATE_LIMITED", undefined, true);
 const server5xx = () => new ProviderError("5xx", "UPSTREAM_ERROR", undefined, true);
 
-describe("RoutedStoryProvider — Test A (HikerAPI primary → Scrape Creators fallback)", () => {
+describe("RoutedStoryProvider — Test A (HikerAPI 1st → Scrape Creators 2nd)", () => {
   it("does not call Scrape Creators when HikerAPI succeeds", async () => {
     const hiker = client();
     const sc = client();
@@ -113,8 +129,8 @@ describe("RoutedStoryProvider — Test A (HikerAPI primary → Scrape Creators f
 
   it("keeps HikerAPI-only behavior when Scrape Creators is disabled or has no key", async () => {
     for (const [over, configured] of [
-      [{ enabled: { hikerapi: true, scrapecreators: false } }, { hikerapi: true, scrapecreators: true }],
-      [{}, { hikerapi: true, scrapecreators: false }],
+      [{ enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled, scrapecreators: false } }, cfg("hikerapi", "scrapecreators")],
+      [{}, cfg("hikerapi")],
     ] as const) {
       const hiker = client({ getPosts: vi.fn(async () => { throw timeout(); }) });
       const sc = client();
@@ -124,20 +140,20 @@ describe("RoutedStoryProvider — Test A (HikerAPI primary → Scrape Creators f
     }
   });
 
-  it("does not fall back when failover is switched off", async () => {
+  it("does not fall back when only one provider may be tried (failover off)", async () => {
     const hiker = client({ getPosts: vi.fn(async () => { throw timeout(); }) });
     const sc = client();
-    const { router } = setup(hiker, sc, { fallbackEnabled: false });
+    const { router } = setup(hiker, sc, { maxProviders: 1 });
     await expect(router.getPosts("alice")).rejects.toThrow();
     expect(sc.getPosts).not.toHaveBeenCalled();
   });
 });
 
-describe("RoutedStoryProvider — Test B (Scrape Creators primary → HikerAPI fallback)", () => {
+describe("RoutedStoryProvider — Test B (Scrape Creators 1st → HikerAPI 2nd)", () => {
   it("uses Scrape Creators first and does not touch HikerAPI on success", async () => {
     const hiker = client();
     const sc = client();
-    const { router } = setup(hiker, sc, { primary: "scrapecreators" });
+    const { router } = setup(hiker, sc, { order: scFirst });
     await router.getPosts("alice");
     expect(sc.getPosts).toHaveBeenCalledTimes(1);
     expect(hiker.getPosts).not.toHaveBeenCalled();
@@ -146,7 +162,7 @@ describe("RoutedStoryProvider — Test B (Scrape Creators primary → HikerAPI f
   it("falls back to HikerAPI when Scrape Creators fails retryably", async () => {
     const hiker = client();
     const sc = client({ getHighlights: vi.fn(async () => { throw server5xx(); }) });
-    const { router, records } = setup(hiker, sc, { primary: "scrapecreators" });
+    const { router, records } = setup(hiker, sc, { order: scFirst });
     await router.getHighlights("alice");
     expect(hiker.getHighlights).toHaveBeenCalledTimes(1);
     expect(records.at(-1)).toMatchObject({ provider: "hikerapi", isFallback: true, ok: true });
@@ -155,17 +171,14 @@ describe("RoutedStoryProvider — Test B (Scrape Creators primary → HikerAPI f
   it("sends Stories lookups (getProfile) to HikerAPI even when failover is off", async () => {
     const hiker = client();
     const sc = client();
-    const { router } = setup(hiker, sc, { primary: "scrapecreators", fallbackEnabled: false });
+    const { router } = setup(hiker, sc, { order: scFirst, maxProviders: 1 });
     await router.getProfile("alice");
     expect(hiker.getProfile).toHaveBeenCalledTimes(1);
     expect(sc.getProfile).not.toHaveBeenCalled();
   });
 
   it("reports an unsupported operation when only Scrape Creators is usable", async () => {
-    const { router } = setup(client(), client(), {
-      primary: "scrapecreators",
-      enabled: { hikerapi: false, scrapecreators: true },
-    });
+    const { router } = setup(client(), client(), { order: scFirst }, cfg("scrapecreators"));
     await expect(router.getProfile("alice")).rejects.toMatchObject({ code: "CONTENT_UNAVAILABLE" });
   });
 });
@@ -173,8 +186,8 @@ describe("RoutedStoryProvider — Test B (Scrape Creators primary → HikerAPI f
 describe("RoutedStoryProvider — default (Scrape Creators for data, HikerAPI for Stories)", () => {
   const route = (hiker: StoryProvider, sc: StoryProvider) =>
     new RoutedStoryProvider(
-      { settings: DEFAULT_PROVIDER_SETTINGS, configured: { hikerapi: true, scrapecreators: true } },
-      { hikerapi: hiker, scrapecreators: sc },
+      { settings: DEFAULT_PROVIDER_SETTINGS, configured: cfg("hikerapi", "scrapecreators") },
+      { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() },
       async () => {},
     );
 
@@ -220,15 +233,12 @@ describe("RoutedStoryProvider — concurrency and consistency", () => {
   it("keeps the configuration it was created with, even if settings change afterwards", async () => {
     const hiker = client();
     const sc = client();
-    const snapshotSettings: ApiProviderSettings = { ...DEFAULT_PROVIDER_SETTINGS, primary: "hikerapi", enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } };
-    const router = new RoutedStoryProvider(
-      { settings: snapshotSettings, configured: { hikerapi: true, scrapecreators: true } },
-      { hikerapi: hiker, scrapecreators: sc },
-      async () => {},
-    );
+    const clients: RouteClients = { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() };
+    const base: ApiProviderSettings = { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } };
+    const router = new RoutedStoryProvider({ settings: base, configured: cfg("hikerapi", "scrapecreators") }, clients, async () => {});
     const fresh = new RoutedStoryProvider(
-      { settings: { ...snapshotSettings, primary: "scrapecreators" }, configured: { hikerapi: true, scrapecreators: true } },
-      { hikerapi: hiker, scrapecreators: sc },
+      { settings: { ...base, order: scFirst }, configured: cfg("hikerapi", "scrapecreators") },
+      clients,
       async () => {},
     );
     await router.getPosts("alice");
