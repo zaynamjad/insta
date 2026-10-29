@@ -8,10 +8,10 @@ import { getTikHubBalance, type TikHubBalanceResult } from "@/lib/story/tikhub-b
 import { getRocketBalance, type RocketBalanceResult } from "@/lib/story/rocketapi-balance";
 import {
   getProviderSettings,
+  PROVIDER_IDS,
   PROVIDER_LABELS,
-  RANK_LABELS,
-  ROUTE_PROVIDER_IDS,
   providerLabel,
+  ROUTE_PROVIDER_IDS,
   type ApiProviderSettings,
   type RouteProviderId,
 } from "@/lib/story/provider-settings";
@@ -20,6 +20,8 @@ import { getHybridConfig } from "@/lib/story/hybrid-config";
 import { isSharedCacheAvailable } from "@/lib/story/shared-cache";
 import { isCircuitOpen } from "@/lib/story/circuit-breaker";
 import { getMonthlyUsage, type MonthlyUsage } from "@/lib/story/usage";
+import { describeRoles } from "@/lib/story/provider-order";
+import { ProviderOrder, type ProviderRow } from "./ProviderOrder";
 
 // Belt and suspenders alongside the robots.txt disallow and the proxy's
 // i18n-middleware exclusion: this page lists and edits paid API
@@ -34,59 +36,73 @@ function maskKey(key: string): string {
   return `${key.slice(0, 6)}${"•".repeat(key.length - 10)}${key.slice(-4)}`;
 }
 
-function formatBalance(result: KeyBalanceResult): string {
-  if (result.status === "ok") {
-    const { amount, currency, requests, rate } = result.balance;
-    return `${amount.toFixed(2)} ${currency} · ${requests.toLocaleString()} requests left · ${rate}/s rate limit`;
-  }
-  if (result.status === "invalid") return "Key rejected by HikerAPI (invalid or revoked)";
-  return `Couldn't check balance (${result.message})`;
-}
-
-function balanceTone(result: KeyBalanceResult): string {
-  if (result.status === "ok") {
-    return result.balance.requests <= 0 ? "text-red-500" : "text-foreground/70";
-  }
-  return "text-amber-500";
-}
-
-/** What a key card shows for a balance, whichever provider it came from. */
+/** What a key shows for its credits, whichever provider it came from. */
 interface BalanceLabel {
   text: string;
-  tone: string;
+  tone: "ok" | "warn" | "bad";
 }
 
-const hikerLabel = (r: KeyBalanceResult): BalanceLabel => ({ text: formatBalance(r), tone: balanceTone(r) });
+const TEXT_TONE = { ok: "text-foreground/70", warn: "text-amber-500", bad: "text-red-500" } as const;
 
-function scrapeCreatorsLabel(r: ScrapeCreatorsBalanceResult): BalanceLabel {
+function hikerLabel(r: KeyBalanceResult): BalanceLabel {
   if (r.status === "ok") {
+    const { amount, currency, requests, rate } = r.balance;
     return {
-      text: `${r.credits.toLocaleString()} credits left`,
-      tone: r.credits <= 0 ? "text-red-500" : "text-foreground/70",
+      text: `${amount.toFixed(2)} ${currency} · ${requests.toLocaleString()} requests left · ${rate}/s`,
+      tone: requests <= 0 ? "bad" : "ok",
     };
   }
-  if (r.status === "invalid") return { text: "Key rejected by Scrape Creators (invalid or revoked)", tone: "text-amber-500" };
-  return { text: `Couldn't check credits (${r.message})`, tone: "text-amber-500" };
+  if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
+  return { text: `Couldn't check balance (${r.message})`, tone: "warn" };
+}
+
+function scrapeCreatorsLabel(r: ScrapeCreatorsBalanceResult): BalanceLabel {
+  if (r.status === "ok") return { text: `${r.credits.toLocaleString()} credits left`, tone: r.credits <= 0 ? "bad" : "ok" };
+  if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
+  return { text: `Couldn't check credits (${r.message})`, tone: "warn" };
 }
 
 function tikhubLabel(r: TikHubBalanceResult): BalanceLabel {
   if (r.status === "ok") {
-    const total = r.balanceUsd + r.freeCreditUsd;
     return {
       text: `$${r.balanceUsd.toFixed(2)} balance + $${r.freeCreditUsd.toFixed(2)} free credit`,
-      tone: total <= 0 ? "text-red-500" : "text-foreground/70",
+      tone: r.balanceUsd + r.freeCreditUsd <= 0 ? "bad" : "ok",
     };
   }
-  if (r.status === "invalid") return { text: "Token rejected by TikHub (invalid or revoked)", tone: "text-amber-500" };
-  return { text: `Couldn't check balance (${r.message})`, tone: "text-amber-500" };
+  if (r.status === "invalid") return { text: "Token rejected (invalid or revoked)", tone: "warn" };
+  return { text: `Couldn't check balance (${r.message})`, tone: "warn" };
 }
 
 function rocketLabel(r: RocketBalanceResult): BalanceLabel {
-  if (r.status === "ok") {
-    return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "text-red-500" : "text-foreground/70" };
+  if (r.status === "ok") return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "bad" : "ok" };
+  if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
+  return { text: `Couldn't check usage (${r.message})`, tone: "warn" };
+}
+
+async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<BalanceLabel[]> {
+  switch (id) {
+    case "hikerapi":
+      return Promise.all(keys.map(async (k) => hikerLabel(await getKeyBalance(k.key))));
+    case "scrapecreators":
+      return Promise.all(keys.map(async (k) => scrapeCreatorsLabel(await getScrapeCreatorsBalance(k.key))));
+    case "tikhub":
+      return Promise.all(keys.map(async (k) => tikhubLabel(await getTikHubBalance(k.key))));
+    case "rocketapi":
+      return Promise.all(keys.map(async (k) => rocketLabel(await getRocketBalance(k.key))));
   }
-  if (r.status === "invalid") return { text: "Key rejected by RocketAPI (invalid or revoked)", tone: "text-amber-500" };
-  return { text: `Couldn't check usage (${r.message})`, tone: "text-amber-500" };
+}
+
+interface Status {
+  text: string;
+  tone: ProviderRow["tone"];
+}
+
+function keyedStatus(hasKeys: boolean, enabled: boolean, circuitOpen: boolean, stats: ProviderStats | null): Status {
+  if (!hasKeys) return { text: "No key", tone: "warn" };
+  if (!enabled) return { text: "Disabled", tone: "off" };
+  if (circuitOpen) return { text: "Paused (too many failures)", tone: "bad" };
+  const lastFailed = !!stats?.lastErrorAt && (!stats.lastSuccessAt || stats.lastErrorAt > stats.lastSuccessAt);
+  return lastFailed ? { text: "Last request failed", tone: "warn" } : { text: "Active", tone: "ok" };
 }
 
 export default async function ApiManagementPage({
@@ -102,51 +118,71 @@ export default async function ApiManagementPage({
     return <LoginView error={error} />;
   }
 
-  const [settings, hikerStored, scStored, tikStored, rocketStored, hikerStats, scStats, tikStats, rocketStats, log] =
-    await Promise.all([
-      getProviderSettings(),
-      getStoredKeys("hikerapi"),
-      getStoredKeys("scrapecreators"),
-      getStoredKeys("tikhub"),
-      getStoredKeys("rocketapi"),
-      getProviderStats("hikerapi"),
-      getProviderStats("scrapecreators"),
-      getProviderStats("tikhub"),
-      getProviderStats("rocketapi"),
-      getRecentLog(20),
-    ]);
-  const [usage, ...circuits] = await Promise.all([
+  const [settings, usage, log, storedLists, statsList, circuitList] = await Promise.all([
+    getProviderSettings(),
     getMonthlyUsage(),
-    ...ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id)),
+    getRecentLog(20),
+    Promise.all(PROVIDER_IDS.map((id) => getStoredKeys(id))),
+    Promise.all(PROVIDER_IDS.map((id) => getProviderStats(id))),
+    Promise.all(ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id))),
   ]);
-  const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuits[i]])) as Record<
-    RouteProviderId,
-    boolean
-  >;
-  const [hikerBalances, scBalances, tikBalances, rocketBalances] = await Promise.all([
-    Promise.all(hikerStored.map((k) => getKeyBalance(k.key))),
-    Promise.all(scStored.map((k) => getScrapeCreatorsBalance(k.key))),
-    Promise.all(tikStored.map((k) => getTikHubBalance(k.key))),
-    Promise.all(rocketStored.map((k) => getRocketBalance(k.key))),
-  ]);
+  const balanceList = await Promise.all(PROVIDER_IDS.map((id, i) => balanceLabels(id, storedLists[i])));
 
-  const configured: Record<RouteProviderId, boolean> = {
-    hikerapi: hikerStored.length > 0,
-    scrapecreators: scStored.length > 0,
-    tikhub: tikStored.length > 0,
-    rocketapi: rocketStored.length > 0,
-    instaloader: getHybridConfig().instaloader.state === "ready",
+  const stored = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, storedLists[i]])) as Record<ApiProviderId, StoredApiKey[]>;
+  const stats = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, statsList[i]])) as Record<ApiProviderId, ProviderStats | null>;
+  const balances = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, balanceList[i]])) as Record<ApiProviderId, BalanceLabel[]>;
+  const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuitList[i]])) as Record<RouteProviderId, boolean>;
+
+  const il = getHybridConfig().instaloader;
+
+  // One status per provider, shared by the order list and the provider cards.
+  const statusOf = (id: RouteProviderId): Status => {
+    if (id === "instaloader") {
+      if (il.state === "disabled") return { text: "Off", tone: "off" };
+      if (il.state === "misconfigured") return { text: "Misconfigured", tone: "warn" };
+      if (!settings.enabled.instaloader) return { text: "Disabled", tone: "off" };
+      return circuitOpen.instaloader ? { text: "Paused (too many failures)", tone: "bad" } : { text: "Ready", tone: "ok" };
+    }
+    return keyedStatus(stored[id].length > 0, settings.enabled[id], circuitOpen[id], stats[id]);
+  };
+
+  const creditOf = (id: RouteProviderId): string => {
+    if (id === "instaloader") {
+      if (il.state === "misconfigured") return il.problem;
+      if (il.state === "disabled") return "Free · profile and posts only · set INSTALOADER_ENABLED=true to turn it on";
+      return "Free · profile and posts only";
+    }
+    const first = balances[id][0];
+    if (!first) return "Add a key below";
+    const more = stored[id].length - 1;
+    return more > 0 ? `${first.text} (+${more} more key${more > 1 ? "s" : ""})` : first.text;
+  };
+
+  const rows: ProviderRow[] = settings.order.map((id) => {
+    const status = statusOf(id);
+    return {
+      id,
+      label: PROVIDER_LABELS[id],
+      enabled: settings.enabled[id],
+      ready: id === "instaloader" ? il.state === "ready" : stored[id].length > 0,
+      status: status.text,
+      tone: status.tone,
+      credit: creditOf(id),
+    };
+  });
+  const roles = describeRoles(rows, settings.maxProviders);
+  const roleOf = (id: RouteProviderId): string => {
+    const r = roles[settings.order.indexOf(id)];
+    return r.kind === "tried" ? (r.position === 1 ? "Primary" : `Backup ${r.position - 1}`) : "";
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-8 sm:px-8">
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">API Management</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground/60">
-            Manage API providers, credentials, priorities, fallback settings, and usage. Keys within a
-            provider are tried in order — the first one still working wins. Keys are managed only here;
-            environment variables are not used.
+          <p className="mt-1 text-sm text-foreground/60">
+            Choose which providers serve visitors, in what order, and manage their keys.
           </p>
         </div>
         <form action="/admin/api-management/logout" method="POST">
@@ -160,9 +196,7 @@ export default async function ApiManagementPage({
       </div>
 
       {error && (
-        <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm text-red-500">
-          {error}
-        </p>
+        <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm text-red-500">{error}</p>
       )}
       {notice && (
         <p className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5 text-sm text-emerald-600">
@@ -170,53 +204,42 @@ export default async function ApiManagementPage({
         </p>
       )}
 
-      <RoutingSection settings={settings} configured={configured} />
+      <section className="mt-6 rounded-2xl border border-border bg-surface-muted/40 p-5">
+        <h2 className="text-lg font-bold tracking-tight">Provider order</h2>
+        <p className="mb-4 mt-1 text-sm text-foreground/60">
+          Drag the rows (or use ▲ ▼) to set the order. Each lookup starts at the top and moves down only if a
+          provider fails. Scrape Creators and Instaloader have no Stories, so Stories skip them automatically.
+        </p>
+        <ProviderOrder rows={rows} maxProviders={settings.maxProviders} />
+      </section>
 
-      <HybridSection usage={usage} circuitOpen={circuitOpen} />
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <ProviderSection
-          provider="hikerapi"
-          settings={settings}
-          stats={hikerStats}
-          stored={hikerStored}
-          balances={hikerBalances.map(hikerLabel)}
-          balanceNote="HikerAPI balances are free to check (/sys/balance) and refresh every time you load this page."
-        />
-        <ProviderSection
-          provider="scrapecreators"
-          settings={settings}
-          stats={scStats}
-          stored={scStored}
-          balances={scBalances.map(scrapeCreatorsLabel)}
-          balanceNote="Credits left are fetched from Scrape Creators' /v1/account/credit-balance each time you load this page."
-        />
-        <ProviderSection
-          provider="tikhub"
-          settings={settings}
-          stats={tikStats}
-          stored={tikStored}
-          balances={tikBalances.map(tikhubLabel)}
-          balanceNote="Balance and free credit (USD) come from TikHub's get_user_info each time you load this page. Instagram calls cost $0.001–$0.002 each."
-        />
-        <ProviderSection
-          provider="rocketapi"
-          settings={settings}
-          stats={rocketStats}
-          stored={rocketStored}
-          balances={rocketBalances.map(rocketLabel)}
-          balanceNote="Usage and requests left come from RocketAPI's /usage each time you load this page. Failed requests are not charged."
-        />
+      <h2 className="mt-8 text-lg font-bold tracking-tight">Providers &amp; keys</h2>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        {PROVIDER_IDS.map((id) => (
+          <ProviderCard
+            key={id}
+            provider={id}
+            role={roleOf(id)}
+            status={statusOf(id)}
+            stats={stats[id]}
+            stored={stored[id]}
+            balances={balances[id]}
+          />
+        ))}
       </div>
 
-      <section className="mt-6 rounded-2xl border border-border bg-surface p-5">
-        <h2 className="text-sm font-semibold text-foreground/80">Recent requests &amp; fallback history</h2>
+      <UsageSection usage={usage} circuitOpen={circuitOpen} settings={settings} />
+
+      <details className="mt-6 rounded-2xl border border-border bg-surface p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-foreground/80">
+          Recent requests &amp; fallback history
+        </summary>
         {log.length === 0 ? (
-          <p className="mt-2 text-sm text-foreground/50">
+          <p className="mt-3 text-sm text-foreground/50">
             Nothing recorded yet (activity is stored in Redis; none is kept if Redis isn&apos;t configured).
           </p>
         ) : (
-          <ul className="mt-3 grid gap-1.5 lg:grid-cols-2">
+          <ul className="mt-3 grid gap-1.5">
             {log.map((e, i) => (
               <li
                 key={`${e.at}-${i}`}
@@ -232,303 +255,178 @@ export default async function ApiManagementPage({
             ))}
           </ul>
         )}
-      </section>
+      </details>
     </div>
   );
 }
 
-function HybridSection({
+function UsageSection({
   usage,
   circuitOpen,
+  settings,
 }: {
   usage: MonthlyUsage | null;
   circuitOpen: Record<RouteProviderId, boolean>;
+  settings: ApiProviderSettings;
 }) {
-  const instaloaderOpen = circuitOpen.instaloader;
-  const hikerOpen = circuitOpen.hikerapi;
   const config = getHybridConfig();
-  const il = config.instaloader;
   const limit = config.hiker.monthlyUnitLimit;
   const units = usage?.hiker.unitsTotal ?? 0;
-  const pct = limit > 0 ? Math.round((units / limit) * 100) : null;
-  const instaloaderStatus =
-    il.state === "disabled"
-      ? "Disabled (INSTALOADER_ENABLED is not true)"
-      : il.state === "misconfigured"
-        ? `Misconfigured — ${il.problem}`
-        : instaloaderOpen
-          ? "Circuit open — skipped for now after repeated failures"
-          : "Ready (used for profile and posts at its position in the order above)";
+  const paid = (id: "tikhub" | "rocketapi") => usage?.paid.find((p) => p.provider === id);
+  const tik = paid("tikhub");
+  const rocket = paid("rocketapi");
+  const hits = usage?.cache.reduce((n, c) => n + c.hits, 0) ?? 0;
+  const lookups = usage?.cache.reduce((n, c) => n + c.hits + c.misses, 0) ?? 0;
+  const paused = ROUTE_PROVIDER_IDS.filter((id) => circuitOpen[id] && settings.enabled[id]);
 
   return (
-    <section className="mt-6 rounded-2xl border border-border bg-surface p-5">
-      <h2 className="text-sm font-semibold text-foreground/80">Hybrid backend &amp; provider usage</h2>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-4">
-        <Stat label="Instaloader" value={instaloaderStatus} />
-        <Stat label="HikerAPI circuit" value={hikerOpen ? "Open — calls paused" : "Closed (normal)"} />
+    <section className="mt-8 rounded-2xl border border-border bg-surface p-5">
+      <h2 className="text-lg font-bold tracking-tight">Usage{usage ? ` · ${usage.month}` : ""}</h2>
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
         <Stat
-          label="Shared cache"
-          value={isSharedCacheAvailable() ? "Redis (shared across instances)" : "Not configured — per-instance only"}
-        />
-        <Stat
-          label="Calls per visitor request (max per provider)"
-          value={`HikerAPI ${config.hiker.maxCallsPerRequest} · TikHub / RocketAPI ${config.maxCallsPerRequest}`}
-        />
-        <Stat
-          label="Circuits"
-          value={(["scrapecreators", "tikhub", "rocketapi"] as const)
-            .map((id) => `${PROVIDER_LABELS[id]}: ${circuitOpen[id] ? "OPEN" : "closed"}`)
-            .join(" · ")}
-        />
-        {usage?.paid.map((u) => (
-          <Stat
-            key={u.provider}
-            label={`${PROVIDER_LABELS[u.provider]} ${usage.month} (estimated)`}
-            value={
-              u.estimatedUsd !== null
-                ? `${u.callsTotal.toLocaleString()} calls · ~$${u.estimatedUsd.toFixed(3)}`
-                : `${u.callsTotal.toLocaleString()} calls (no published per-request price)`
-            }
-          />
-        ))}
-        <Stat
-          label={`HikerAPI units ${usage?.month ?? "this month"} (estimated)`}
+          label="HikerAPI billed units (est.)"
           value={
-            usage === null
-              ? "n/a (needs Redis)"
-              : `${units.toLocaleString()}${limit > 0 ? ` / ${limit.toLocaleString()} (${pct}%)` : " (no limit set)"}`
+            usage
+              ? `${units.toLocaleString()}${limit > 0 ? ` / ${limit.toLocaleString()} (${Math.round((units / limit) * 100)}%)` : ""}`
+              : "n/a (needs Redis)"
           }
         />
-        <Stat label="HikerAPI HTTP calls" value={usage ? usage.hiker.callsTotal.toLocaleString() : "n/a"} />
         <Stat
-          label="Threshold alerts"
-          value={usage?.hiker.alerts.length ? usage.hiker.alerts.map((a) => `${a.pct}% at ${new Date(a.at).toLocaleString()}`).join("; ") : "none"}
+          label="TikHub (est. spend)"
+          value={tik ? `${tik.callsTotal.toLocaleString()} calls · ~$${(tik.estimatedUsd ?? 0).toFixed(3)}` : "n/a"}
         />
+        <Stat label="RocketAPI" value={rocket ? `${rocket.callsTotal.toLocaleString()} calls` : "n/a"} />
+        <Stat
+          label="Cache hit rate"
+          value={
+            usage
+              ? lookups > 0
+                ? `${Math.round((hits / lookups) * 100)}% (${hits.toLocaleString()} / ${lookups.toLocaleString()})`
+                : "no lookups yet"
+              : "n/a"
+          }
+        />
+        <Stat label="Shared cache" value={isSharedCacheAvailable() ? "Redis (shared)" : "Not configured — per instance only"} />
+        <Stat label="Paused providers" value={paused.length ? paused.map((id) => PROVIDER_LABELS[id]).join(", ") : "none"} />
       </dl>
+      {usage?.hiker.alerts.length ? (
+        <p className="mt-3 text-xs text-amber-600">
+          HikerAPI threshold alerts:{" "}
+          {usage.hiker.alerts.map((a) => `${a.pct}% at ${new Date(a.at).toLocaleString()}`).join("; ")}
+        </p>
+      ) : null}
 
-      {usage && usage.hiker.perEndpoint.length > 0 && (
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="text-foreground/40">
-              <tr>
-                <th className="py-1 pr-4 font-medium">HikerAPI endpoint</th>
-                <th className="py-1 pr-4 font-medium">Calls</th>
-                <th className="py-1 font-medium">Billed units</th>
-              </tr>
-            </thead>
-            <tbody className="text-foreground/80">
-              {usage.hiker.perEndpoint.map((e) => (
-                <tr key={e.endpoint}>
-                  <td className="py-0.5 pr-4">
-                    {e.endpoint}
-                    {e.assumed ? " (price assumed: 1)" : ""}
-                  </td>
-                  <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
-                  <td className="py-0.5">{e.units.toLocaleString()}</td>
+      {usage && (usage.hiker.perEndpoint.length > 0 || usage.paid.some((p) => p.perEndpoint.length > 0)) && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-xs font-medium text-accent">Per-endpoint detail</summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-foreground/40">
+                <tr>
+                  <th className="py-1 pr-4 font-medium">Provider · endpoint</th>
+                  <th className="py-1 pr-4 font-medium">Calls</th>
+                  <th className="py-1 font-medium">Billed</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {usage && usage.cache.length > 0 && (
-        <p className="mt-4 text-xs text-foreground/60">
-          Cache hit rate this month:{" "}
-          {usage.cache
-            .map((c) => {
-              const total = c.hits + c.misses;
-              return `${c.feature} ${total > 0 ? Math.round((c.hits / total) * 100) : 0}% (${c.hits}/${total})`;
-            })
-            .join(" · ")}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function RoutingSection({
-  settings,
-  configured,
-}: {
-  settings: ApiProviderSettings;
-  configured: Record<RouteProviderId, boolean>;
-}) {
-  const inputCls = "rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none";
-  const total = ROUTE_PROVIDER_IDS.length;
-  const active = settings.order.filter((id) => settings.enabled[id] && configured[id]);
-  const rowStatus = (id: RouteProviderId): string => {
-    if (id === "instaloader") {
-      const state = getHybridConfig().instaloader.state;
-      return state === "ready" ? "Ready" : state === "disabled" ? "Off (INSTALOADER_ENABLED)" : "Misconfigured";
-    }
-    return configured[id] ? "Key added" : "No key";
-  };
-
-  return (
-    <section className="mt-6 rounded-2xl border border-border bg-surface p-5">
-      <h2 className="text-sm font-semibold text-foreground/80">Provider priority &amp; failover</h2>
-      <p className="mt-1 text-sm text-foreground/60">
-        Every lookup tries providers in this order and moves to the next only if one fails (timeout, rate
-        limit, empty balance, error). Currently active, in order:{" "}
-        <strong>{active.length > 0 ? active.map((id) => PROVIDER_LABELS[id]).join(" → ") : "none"}</strong>
-      </p>
-      <form action="/admin/api-management/settings" method="POST" className="mt-4 flex flex-col gap-4">
-        <ul className="grid gap-2 lg:grid-cols-2">
-          {ROUTE_PROVIDER_IDS.map((id) => (
-            <li
-              key={id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-surface-muted/50 px-4 py-3"
-            >
-              <select
-                name={`priority_${id}`}
-                defaultValue={String(settings.order.indexOf(id) + 1)}
-                className={inputCls}
-                aria-label={`${PROVIDER_LABELS[id]} priority`}
-              >
-                {RANK_LABELS.slice(0, total).map((label, i) => (
-                  <option key={label} value={i + 1}>
-                    {label}
-                  </option>
+              </thead>
+              <tbody className="text-foreground/80">
+                {usage.hiker.perEndpoint.map((e) => (
+                  <tr key={`hikerapi${e.endpoint}`}>
+                    <td className="py-0.5 pr-4">
+                      HikerAPI · {e.endpoint}
+                      {e.assumed ? " (price assumed: 1)" : ""}
+                    </td>
+                    <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
+                    <td className="py-0.5">{e.units.toLocaleString()} units</td>
+                  </tr>
                 ))}
-              </select>
-              <span className="min-w-28 text-sm font-semibold">{PROVIDER_LABELS[id]}</span>
-              <span className="text-xs text-foreground/50">{rowStatus(id)}</span>
-              <label className="ml-auto flex items-center gap-2 text-sm">
-                <input type="checkbox" name={`enabled_${id}`} defaultChecked={settings.enabled[id]} />
-                Enabled
-              </label>
-            </li>
-          ))}
-        </ul>
-        <label className="flex max-w-md flex-col gap-1 text-xs font-medium text-foreground/60">
-          Providers tried per lookup (1 = no failover)
-          <select name="maxProviders" defaultValue={String(settings.maxProviders)} className={inputCls}>
-            {Array.from({ length: total }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n === 1 ? "1 — Primary only, no failover" : `${n} — Primary + ${n - 1} backup${n > 2 ? "s" : ""}`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="text-xs text-foreground/50">
-          A disabled or key-less provider is skipped, and each position must be used by exactly one provider.
-          Scrape Creators has no Stories endpoint, and Instaloader can only do profile and posts, so they are
-          skipped for the lookups they can&apos;t serve and the next provider in the order takes over. At
-          least one keyed provider must stay enabled.
-        </p>
-        <button
-          type="submit"
-          className="brand-gradient w-fit rounded-xl px-4 py-2 text-sm font-semibold text-white"
-        >
-          Save configuration
-        </button>
-      </form>
+                {usage.paid.flatMap((p) =>
+                  p.perEndpoint.map((e) => (
+                    <tr key={`${p.provider}${e.endpoint}`}>
+                      <td className="py-0.5 pr-4">
+                        {PROVIDER_LABELS[p.provider]} · {e.endpoint}
+                      </td>
+                      <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
+                      <td className="py-0.5">{e.usd !== null ? `~$${e.usd.toFixed(3)}` : "—"}</td>
+                    </tr>
+                  )),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   );
 }
 
-function roleOf(settings: ApiProviderSettings, id: RouteProviderId): string {
-  if (!settings.enabled[id]) return "Disabled";
-  const rank = settings.order.indexOf(id);
-  const label = RANK_LABELS[rank] ?? `${rank + 1}th`;
-  return rank < settings.maxProviders ? label : `${label} (beyond failover depth)`;
-}
-
-function ProviderSection({
+function ProviderCard({
   provider,
-  settings,
+  role,
+  status,
   stats,
   stored,
   balances,
-  balanceNote,
 }: {
   provider: ApiProviderId;
-  settings: ApiProviderSettings;
+  role: string;
+  status: Status;
   stats: ProviderStats | null;
   stored: StoredApiKey[];
-  balances?: BalanceLabel[];
-  balanceNote: string;
+  balances: BalanceLabel[];
 }) {
   const label = PROVIDER_LABELS[provider];
   const hasKeys = stored.length > 0;
-  const lastFailed =
-    !!stats?.lastErrorAt && (!stats.lastSuccessAt || stats.lastErrorAt > stats.lastSuccessAt);
-  const status = !hasKeys
-    ? "Not configured"
-    : !settings.enabled[provider]
-      ? "Disabled"
-      : lastFailed
-        ? "Degraded (last request failed)"
-        : "Active";
   const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "never");
+  const chip = {
+    ok: "bg-emerald-500/10 text-emerald-600",
+    warn: "bg-amber-500/10 text-amber-600",
+    bad: "bg-red-500/10 text-red-500",
+    off: "bg-foreground/5 text-foreground/50",
+  }[status.tone];
 
   return (
-    <section className="rounded-2xl border border-border bg-surface-muted/40 p-5 sm:p-6">
+    <section className="rounded-2xl border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold tracking-tight">
-          {label} <span className="ml-1 text-xs font-semibold text-accent">{roleOf(settings, provider)}</span>
-        </h2>
-        <form action="/admin/api-management/test" method="POST">
-          <input type="hidden" name="provider" value={provider} />
-          <button
-            type="submit"
-            className="rounded-xl border border-border px-3 py-1.5 text-sm font-medium hover:bg-surface-muted"
-          >
-            Test connection
-          </button>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-bold tracking-tight">{label}</h3>
+          {role && <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent">{role}</span>}
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${chip}`}>{status.text}</span>
+        </div>
+        {hasKeys && (
+          <form action="/admin/api-management/test" method="POST">
+            <input type="hidden" name="provider" value={provider} />
+            <button type="submit" className="rounded-lg border border-border px-3 py-1 text-xs font-medium hover:bg-surface-muted">
+              Test connection
+            </button>
+          </form>
+        )}
       </div>
-      <p className="mt-1 text-xs text-foreground/50">{balanceNote}</p>
 
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-border bg-surface p-4 text-xs sm:grid-cols-3">
-        <Stat label="Status" value={status} />
-        <Stat label="Last request" value={when(stats?.lastRequestAt)} />
-        <Stat label="Last success" value={when(stats?.lastSuccessAt)} />
-        <Stat
-          label="Requests (ok / failed)"
-          value={stats ? `${stats.requests} (${stats.successes} / ${stats.failures})` : "n/a"}
-        />
-        <Stat
-          label="Fallback attempts / recoveries"
-          value={stats ? `${stats.fallbackAttempts} / ${stats.fallbackRecoveries}` : "n/a"}
-        />
-        {provider === "tikhub" && (
-          <Stat label="Pricing" value="$0.001 profile · $0.002 stories/posts/highlights" />
-        )}
-        {provider === "scrapecreators" && (
-          <>
-            <Stat
-              label="Credits remaining"
-              value={stats?.creditsRemaining != null ? stats.creditsRemaining.toLocaleString() : "unknown"}
-            />
-            <Stat
-              label="Credits consumed"
-              value={stats?.creditsCharged != null ? stats.creditsCharged.toLocaleString() : "unknown"}
-            />
-          </>
-        )}
-        <Stat
-          label="Last error"
-          value={stats?.lastError ? `${stats.lastError} (${when(stats.lastErrorAt)})` : "none"}
-        />
-      </dl>
-      {!stats && (
-        <p className="mt-1 text-xs text-foreground/40">
-          Usage statistics need Redis, which isn&apos;t configured.
-        </p>
+      {hasKeys ? (
+        <ul className="mt-3 space-y-1">
+          {balances.map((b, i) => (
+            <li key={stored[i].id} className={`text-xs ${TEXT_TONE[b.tone]}`}>
+              {stored.length > 1 ? `#${i + 1} ${stored[i].label}: ` : ""}
+              {b.text}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-xs text-foreground/50">No key yet — add one below to use {label}.</p>
       )}
 
-      <div className="mt-5 rounded-2xl border border-border bg-surface p-5">
-        <h3 className="text-sm font-semibold text-foreground/80">Add a key</h3>
-        <form action="/admin/api-management/keys" method="POST" className="mt-3 flex flex-col gap-3 sm:flex-row">
+      <details className="mt-3" open={!hasKeys}>
+        <summary className="cursor-pointer text-xs font-medium text-accent">
+          Keys ({stored.length}) — add, replace, remove
+        </summary>
+        <form action="/admin/api-management/keys" method="POST" className="mt-2 flex flex-col gap-2 sm:flex-row">
           <input type="hidden" name="intent" value="add" />
           <input type="hidden" name="provider" value={provider} />
           <input
             type="text"
             name="label"
-            placeholder="Label (optional — e.g. Primary)"
-            className="rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none sm:w-48"
+            placeholder="Label (optional)"
+            className="rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none sm:w-36"
           />
           <input
             type="text"
@@ -539,27 +437,44 @@ function ProviderSection({
             autoComplete="off"
             spellCheck={false}
           />
-          <button
-            type="submit"
-            className="brand-gradient shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white"
-          >
-            Add key
+          <button type="submit" className="brand-gradient shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white">
+            Add
           </button>
         </form>
-      </div>
-
-      <div className="mt-6">
-        <h3 className="text-sm font-semibold text-foreground/80">Keys ({stored.length})</h3>
-        {stored.length === 0 ? (
-          <p className="mt-2 text-sm text-foreground/50">No keys added yet — add one above to enable {label}.</p>
-        ) : (
-          <ul className="mt-3 space-y-3">
+        {hasKeys && (
+          <ul className="mt-3 space-y-2">
             {stored.map((k, i) => (
-              <KeyCard key={k.id} provider={provider} index={i + 1} entry={k} balance={balances?.[i]} />
+              <KeyRow key={k.id} provider={provider} index={i + 1} entry={k} />
             ))}
           </ul>
         )}
-      </div>
+      </details>
+
+      <details className="mt-2">
+        <summary className="cursor-pointer text-xs font-medium text-foreground/50">Statistics</summary>
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+          <Stat label="Last request" value={when(stats?.lastRequestAt)} />
+          <Stat label="Last success" value={when(stats?.lastSuccessAt)} />
+          <Stat label="Requests (ok / failed)" value={stats ? `${stats.requests} (${stats.successes} / ${stats.failures})` : "n/a"} />
+          <Stat label="Fallback attempts / recoveries" value={stats ? `${stats.fallbackAttempts} / ${stats.fallbackRecoveries}` : "n/a"} />
+          {provider === "scrapecreators" && (
+            <>
+              <Stat label="Credits remaining" value={stats?.creditsRemaining != null ? stats.creditsRemaining.toLocaleString() : "unknown"} />
+              <Stat label="Credits consumed" value={stats?.creditsCharged != null ? stats.creditsCharged.toLocaleString() : "unknown"} />
+            </>
+          )}
+          <Stat label="Last error" value={stats?.lastError ? `${stats.lastError} (${when(stats.lastErrorAt)})` : "none"} />
+        </dl>
+        {!stats && <p className="mt-2 text-xs text-foreground/40">Statistics need Redis, which isn&apos;t configured.</p>}
+        {provider === "tikhub" && (
+          <p className="mt-2 text-xs text-foreground/40">Prices: $0.001 per profile, $0.002 per stories / posts / highlights call.</p>
+        )}
+        {provider === "rocketapi" && (
+          <p className="mt-2 text-xs text-foreground/40">
+            RocketAPI publishes no per-request price, so spend isn&apos;t estimated. Failed requests are not charged.
+          </p>
+        )}
+      </details>
     </section>
   );
 }
@@ -573,29 +488,25 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function KeyCard({
-  provider,
-  index,
-  entry,
-  balance,
-}: {
-  provider: ApiProviderId;
-  index: number;
-  entry: StoredApiKey;
-  balance?: BalanceLabel;
-}) {
+function KeyRow({ provider, index, entry }: { provider: ApiProviderId; index: number; entry: StoredApiKey }) {
   return (
-    <li className="rounded-xl border border-border bg-surface p-4">
+    <li className="rounded-xl border border-border bg-surface-muted/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <span className="text-xs font-semibold text-foreground/40">#{index}</span>{" "}
           <span className="text-sm font-semibold">{entry.label}</span>
-          <code className="ml-2 text-xs text-foreground/50">{maskKey(entry.key)}</code>
+          <code className="ml-2 break-all text-xs text-foreground/50">{maskKey(entry.key)}</code>
         </div>
-        {balance && <span className={`text-xs ${balance.tone}`}>{balance.text}</span>}
+        <form action="/admin/api-management/keys" method="POST">
+          <input type="hidden" name="intent" value="remove" />
+          <input type="hidden" name="provider" value={provider} />
+          <input type="hidden" name="id" value={entry.id} />
+          <button type="submit" className="text-xs font-medium text-red-500 hover:underline">
+            Remove
+          </button>
+        </form>
       </div>
-
-      <details className="mt-3">
+      <details className="mt-2">
         <summary className="cursor-pointer text-xs font-medium text-accent">Replace this key</summary>
         <form action="/admin/api-management/keys" method="POST" className="mt-2 flex flex-col gap-2 sm:flex-row">
           <input type="hidden" name="intent" value="replace" />
@@ -605,34 +516,22 @@ function KeyCard({
             type="text"
             name="label"
             defaultValue={entry.label}
-            className="rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none sm:w-40"
+            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm outline-none sm:w-36"
           />
           <input
             type="text"
             name="key"
             required
             placeholder="New key value"
-            className="min-w-0 flex-1 rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none"
+            className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm outline-none"
             autoComplete="off"
             spellCheck={false}
           />
-          <button
-            type="submit"
-            className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm font-medium hover:bg-surface-muted"
-          >
+          <button type="submit" className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm font-medium hover:bg-surface">
             Save
           </button>
         </form>
       </details>
-
-      <form action="/admin/api-management/keys" method="POST" className="mt-2">
-        <input type="hidden" name="intent" value="remove" />
-        <input type="hidden" name="provider" value={provider} />
-        <input type="hidden" name="id" value={entry.id} />
-        <button type="submit" className="text-xs font-medium text-red-500 hover:underline">
-          Remove
-        </button>
-      </form>
     </li>
   );
 }
@@ -644,9 +543,7 @@ function LoginView({ error }: { error?: string }) {
       <p className="mt-1 text-sm text-foreground/60">Sign in to manage API providers, keys and usage.</p>
       <form action="/admin/api-management/login" method="POST" className="mt-6 flex flex-col gap-3">
         {error && (
-          <p className="rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm text-red-500">
-            {error}
-          </p>
+          <p className="rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm text-red-500">{error}</p>
         )}
         <input
           type="password"
