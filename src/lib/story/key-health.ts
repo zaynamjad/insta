@@ -1,0 +1,86 @@
+import "server-only";
+import crypto from "node:crypto";
+import { getRedisClient } from "@/lib/redis";
+import { getHybridConfig } from "./hybrid-config";
+
+/**
+ * Remembers which API keys of a provider are currently unusable, so a lookup
+ * goes straight to the next key of the SAME provider instead of re-trying a
+ * dead one first (a wasted call and a slow answer on every single request)
+ * or giving up on the provider while another of its keys still has credits.
+ *
+ * A key is marked when it runs out of credits or is rejected, and stays
+ * skipped for `KEY_COOLDOWN_S` (default 10 minutes), after which it is tried
+ * again — so a topped-up key comes back by itself, and "Test connection" in
+ * the admin clears the mark at once when the account reports credits left.
+ *
+ * Marks live in Redis so every serverless instance shares them (per-process
+ * memory without Redis). Keys are stored only as a short SHA-256 fingerprint,
+ * never in the clear, and replacing a key in the admin naturally gives it a
+ * fresh, unmarked fingerprint.
+ */
+
+export type KeyIssue = "out_of_credits" | "rejected";
+
+const PREFIX = "key-health:";
+const memory = new Map<string, { issue: KeyIssue; until: number }>();
+
+function slot(provider: string, key: string): string {
+  return `${PREFIX}${provider}:${crypto.createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
+}
+
+export async function markKeyUnavailable(provider: string, key: string, issue: KeyIssue): Promise<void> {
+  const { keyCooldownS } = getHybridConfig();
+  const id = slot(provider, key);
+  const redis = getRedisClient();
+  if (!redis) {
+    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000 });
+    return;
+  }
+  try {
+    await redis.set(id, issue, { ex: keyCooldownS });
+  } catch (err) {
+    console.error("[key-health] mark failed:", err instanceof Error ? err.message : err);
+    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000 });
+  }
+}
+
+/** The recorded problem with a key and how long it will be skipped, or null when the key is fine. */
+export async function getKeyIssue(provider: string, key: string): Promise<{ issue: KeyIssue; retryInS: number } | null> {
+  const id = slot(provider, key);
+  const local = memory.get(id);
+  if (local) {
+    if (Date.now() < local.until) return { issue: local.issue, retryInS: Math.ceil((local.until - Date.now()) / 1000) };
+    memory.delete(id);
+  }
+  const redis = getRedisClient();
+  if (!redis) return null;
+  try {
+    const value = await redis.get<string>(id);
+    if (value !== "out_of_credits" && value !== "rejected") return null;
+    const ttl = await redis.ttl(id);
+    return { issue: value, retryInS: ttl > 0 ? ttl : 0 };
+  } catch {
+    return null; // never let a Redis hiccup take a working key out of rotation
+  }
+}
+
+/** The keys that may be tried now, in their original order. */
+export async function usableKeys(provider: string, keys: string[]): Promise<string[]> {
+  const issues = await Promise.all(keys.map((k) => getKeyIssue(provider, k)));
+  return keys.filter((_, i) => issues[i] === null);
+}
+
+export async function clearKeyMark(provider: string, key: string): Promise<void> {
+  const id = slot(provider, key);
+  memory.delete(id);
+  try {
+    await getRedisClient()?.del(id);
+  } catch {
+    // The mark expires on its own.
+  }
+}
+
+export function resetKeyHealthForTests() {
+  memory.clear();
+}

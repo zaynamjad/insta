@@ -19,6 +19,7 @@ import { getProviderStats, getRecentLog, type ProviderStats } from "@/lib/story/
 import { getHybridConfig } from "@/lib/story/hybrid-config";
 import { isSharedCacheAvailable } from "@/lib/story/shared-cache";
 import { isCircuitOpen } from "@/lib/story/circuit-breaker";
+import { getKeyIssue, type KeyIssue } from "@/lib/story/key-health";
 import { getMonthlyUsage, type MonthlyUsage } from "@/lib/story/usage";
 import { describeRoles } from "@/lib/story/provider-order";
 import { ProviderOrder, type ProviderRow } from "./ProviderOrder";
@@ -92,6 +93,8 @@ async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<B
   }
 }
 
+type KeyIssueInfo = { issue: KeyIssue; retryInS: number } | null;
+
 interface Status {
   text: string;
   tone: ProviderRow["tone"];
@@ -127,10 +130,15 @@ export default async function ApiManagementPage({
     Promise.all(ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id))),
   ]);
   const balanceList = await Promise.all(PROVIDER_IDS.map((id, i) => balanceLabels(id, storedLists[i])));
+  // Keys the router is currently skipping (out of credits / rejected), so the admin can see why a key isn't being used.
+  const issueList = await Promise.all(
+    PROVIDER_IDS.map((id, i) => Promise.all(storedLists[i].map((k) => getKeyIssue(id, k.key)))),
+  );
 
   const stored = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, storedLists[i]])) as Record<ApiProviderId, StoredApiKey[]>;
   const stats = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, statsList[i]])) as Record<ApiProviderId, ProviderStats | null>;
   const balances = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, balanceList[i]])) as Record<ApiProviderId, BalanceLabel[]>;
+  const keyIssues = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, issueList[i]])) as Record<ApiProviderId, KeyIssueInfo[]>;
   const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuitList[i]])) as Record<RouteProviderId, boolean>;
 
   const il = getHybridConfig().instaloader;
@@ -224,6 +232,7 @@ export default async function ApiManagementPage({
             stats={stats[id]}
             stored={stored[id]}
             balances={balances[id]}
+            keyIssues={keyIssues[id]}
           />
         ))}
       </div>
@@ -366,6 +375,7 @@ function ProviderCard({
   stats,
   stored,
   balances,
+  keyIssues,
 }: {
   provider: ApiProviderId;
   role: string;
@@ -373,6 +383,7 @@ function ProviderCard({
   stats: ProviderStats | null;
   stored: StoredApiKey[];
   balances: BalanceLabel[];
+  keyIssues: KeyIssueInfo[];
 }) {
   const label = PROVIDER_LABELS[provider];
   const hasKeys = stored.length > 0;
@@ -408,6 +419,12 @@ function ProviderCard({
             <li key={stored[i].id} className={`text-xs ${TEXT_TONE[b.tone]}`}>
               {stored.length > 1 ? `#${i + 1} ${stored[i].label}: ` : ""}
               {b.text}
+              {keyIssues[i] && (
+                <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600">
+                  {keyIssues[i]!.issue === "out_of_credits" ? "Out of credits" : "Rejected"} — skipped
+                  {keyIssues[i]!.retryInS > 0 ? ` for ~${Math.ceil(keyIssues[i]!.retryInS / 60)} min` : ""}
+                </span>
+              )}
             </li>
           ))}
         </ul>

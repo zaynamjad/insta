@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeRedis } from "./fake-redis";
+
+let redis: FakeRedis | null;
+const store = vi.hoisted(() => ({ keys: ["rk1", "rk2", "rk3"] as string[] }));
+vi.mock("@/lib/redis", () => ({ getRedisClient: () => redis }));
+vi.mock("../key-store", () => ({ getAllApiKeys: vi.fn(async () => store.keys) }));
+vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true, retryAfterSeconds: 0 }) }));
+vi.mock("../provider-stats", () => ({ recordAttempt: vi.fn(async () => {}) }));
+
+import { RocketApiStoryProvider } from "../rocketapi-provider";
+import { CallBudget, budgetForKeys } from "../call-budget";
+import { clearKeyMark, getKeyIssue, resetKeyHealthForTests } from "../key-health";
+import { RoutedStoryProvider, type RouteClients } from "../provider-router";
+import { DEFAULT_PROVIDER_SETTINGS, ROUTE_PROVIDER_IDS, type RouteProviderId } from "../provider-settings";
+import { resetBreakersForTests } from "../circuit-breaker";
+import type { StoryProvider } from "../provider";
+
+/** RocketAPI wraps Instagram's answer: { status: "done", response: { status_code, content_type, body } }. */
+const done = (body: unknown) =>
+  new Response(JSON.stringify({ status: "done", response: { status_code: 200, content_type: "application/json", body } }), { status: 200 });
+const http = (code: number, text = "") => new Response(text, { status: code });
+const envelope = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200 });
+
+const stories = () => done({ reels_media: [{ items: [{ pk: "1", taken_at: 1_700_000_000, display_url: "https://x/s.jpg" }] }] });
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  redis = new FakeRedis();
+  store.keys = ["rk1", "rk2", "rk3"];
+  resetKeyHealthForTests();
+  resetBreakersForTests();
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const tokenOf = (i: number) => (fetchMock.mock.calls[i][1] as { headers: Record<string, string> }).headers.authorization;
+const lookup = (rk = new RocketApiStoryProvider()) => rk.getStories("alice", { userId: "1" });
+
+describe("an exhausted RocketAPI key hands over to the next RocketAPI key first", () => {
+  it("HTTP 402 on key 1 → key 2 answers in the same lookup; no other provider is involved", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    expect(await lookup()).toHaveLength(1);
+    expect([tokenOf(0), tokenOf(1)]).toEqual(["Token rk1", "Token rk2"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("works through several dead keys to reach the one that still has credits", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(http(401)).mockResolvedValueOnce(stories());
+    expect(await lookup()).toHaveLength(1);
+    expect(tokenOf(2)).toBe("Token rk3");
+  });
+
+  it("the NEXT lookup goes straight to key 2 — the dead key costs no further calls", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories()).mockResolvedValueOnce(stories());
+    await lookup();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(tokenOf(0)).toBe("Token rk2");
+  });
+
+  it("recognises 'out of credits' however RocketAPI words it, even inside a 200 whose envelope isn't 'done'", async () => {
+    fetchMock.mockResolvedValueOnce(envelope({ status: "error", message: "Insufficient balance, please top up" })).mockResolvedValueOnce(stories());
+    expect(await lookup()).toHaveLength(1);
+    expect(tokenOf(1)).toBe("Token rk2");
+    expect((await getKeyIssue("rocketapi", "rk1"))?.issue).toBe("out_of_credits");
+  });
+
+  it("recognises it from the text of another 4xx answer (e.g. 403 'quota exceeded')", async () => {
+    fetchMock.mockResolvedValueOnce(http(403, '{"error":"Monthly quota exceeded"}')).mockResolvedValueOnce(stories());
+    await lookup();
+    expect((await getKeyIssue("rocketapi", "rk1"))?.issue).toBe("out_of_credits");
+  });
+
+  it("a rejected key (401/403 without credit wording) is skipped too, but labelled differently", async () => {
+    fetchMock.mockResolvedValueOnce(http(401)).mockResolvedValueOnce(stories());
+    await lookup();
+    expect((await getKeyIssue("rocketapi", "rk1"))?.issue).toBe("rejected");
+  });
+});
+
+describe("what does NOT take a key out of rotation", () => {
+  it("a plain rate limit (429) tries the next key but leaves key 1 in rotation", async () => {
+    fetchMock.mockResolvedValueOnce(http(429)).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(await getKeyIssue("rocketapi", "rk1")).toBeNull();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(tokenOf(0)).toBe("Token rk1"); // back to the first key
+  });
+
+  it("a 5xx outage or a generic failed envelope never marks a key (they would fail on every key)", async () => {
+    fetchMock.mockImplementation(async () => http(503, "gateway: rate limit exceeded"));
+    await expect(lookup()).rejects.toMatchObject({ retryable: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await getKeyIssue("rocketapi", "rk1")).toBeNull();
+
+    fetchMock.mockReset().mockImplementation(async () => envelope({ status: "failed" }));
+    await expect(lookup()).rejects.toMatchObject({ retryable: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await getKeyIssue("rocketapi", "rk1")).toBeNull();
+  });
+
+  it("an Instagram-side refusal inside a 'done' envelope is not the key's fault", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ status: "done", response: { status_code: 403, body: null } }), { status: 200 }));
+    await expect(lookup()).rejects.toMatchObject({ retryable: true });
+    expect(await getKeyIssue("rocketapi", "rk1")).toBeNull();
+  });
+});
+
+describe("when every RocketAPI key is out of credits", () => {
+  it("each key is tried once, then the provider reports a retryable failure so the router can fall back", async () => {
+    fetchMock.mockImplementation(async () => http(402));
+    await expect(lookup()).rejects.toMatchObject({ retryable: true, message: expect.stringContaining("balance") });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("afterwards, lookups fail instantly with ZERO calls instead of re-trying dead keys", async () => {
+    fetchMock.mockImplementation(async () => http(402));
+    await expect(lookup()).rejects.toBeTruthy();
+    fetchMock.mockClear();
+    await expect(lookup()).rejects.toMatchObject({ retryable: true, message: expect.stringContaining("Every RocketAPI key") });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("the router then answers from the next provider in the order — exactly once", async () => {
+    fetchMock.mockImplementation(async () => http(402));
+    const fallback: StoryProvider = {
+      getProfile: vi.fn(),
+      getStories: vi.fn(async () => []),
+    };
+    const clients = { instaloader: {}, scrapecreators: {}, tikhub: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
+    const router = new RoutedStoryProvider(
+      {
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
+        configured: Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, id === "rocketapi" || id === "hikerapi"])) as Record<RouteProviderId, boolean>,
+      },
+      clients,
+      async () => {},
+    );
+    await router.getStories("alice", { userId: "1" });
+    expect(fetchMock).toHaveBeenCalledTimes(3); // all three RocketAPI keys first
+    expect(fallback.getStories).toHaveBeenCalledTimes(1);
+  });
+
+  it("…but while any RocketAPI key still has credits the fallback is never touched", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    const fallback: StoryProvider = { getProfile: vi.fn(), getStories: vi.fn(async () => []) };
+    const clients = { instaloader: {}, scrapecreators: {}, tikhub: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
+    const router = new RoutedStoryProvider(
+      {
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
+        configured: Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, id === "rocketapi" || id === "hikerapi"])) as Record<RouteProviderId, boolean>,
+      },
+      clients,
+      async () => {},
+    );
+    expect(await router.getStories("alice", { userId: "1" })).toHaveLength(1);
+    expect(fallback.getStories).not.toHaveBeenCalled();
+  });
+});
+
+describe("the cooldown and recovery", () => {
+  it("a dead key is tried again once the cooldown passes (a topped-up account comes back by itself)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(await getKeyIssue("rocketapi", "rk1")).not.toBeNull();
+
+    vi.setSystemTime(Date.now() + 11 * 60_000); // default cooldown is 10 minutes
+    expect(await getKeyIssue("rocketapi", "rk1")).toBeNull();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(tokenOf(0)).toBe("Token rk1");
+  });
+
+  it("clearing the mark (what 'Test connection' does when credits are back) restores it immediately", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    await lookup();
+    await clearKeyMark("rocketapi", "rk1");
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(tokenOf(0)).toBe("Token rk1");
+  });
+
+  it("a replaced key is a new key: it isn't affected by the old key's mark", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    await lookup();
+    store.keys = ["rk1-new", "rk2", "rk3"];
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(tokenOf(0)).toBe("Token rk1-new");
+  });
+
+  it("works without Redis too (per-process memory)", async () => {
+    redis = null;
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    await lookup();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(tokenOf(0)).toBe("Token rk2");
+  });
+
+  it("keys are never stored in the clear", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(redis!.keys().filter((k) => k.startsWith("key-health:"))).toHaveLength(1);
+    expect(redis!.keys().join(" ")).not.toContain("rk1");
+  });
+});
+
+describe("the per-request call budget leaves room to work through the keys", () => {
+  it("budgetForKeys adds one attempt per extra key", () => {
+    expect(budgetForKeys(4, 1)).toBe(4);
+    expect(budgetForKeys(4, 3)).toBe(6);
+    expect(budgetForKeys(4, 0)).toBe(4);
+  });
+
+  it("with three keys and the first two dead, the lookup still reaches key 3 on a tight budget", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    // A bare budget of 1 would stop after the first dead key; budgetForKeys(1, 3) = 3 allows the whole walk.
+    expect(await lookup(new RocketApiStoryProvider(new CallBudget(budgetForKeys(1, 3), "RocketAPI")))).toHaveLength(1);
+  });
+
+  it("without that allowance the budget would have cut the walk short (why it exists)", async () => {
+    fetchMock.mockImplementation(async () => http(402));
+    await expect(lookup(new RocketApiStoryProvider(new CallBudget(1, "RocketAPI")))).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

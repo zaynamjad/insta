@@ -42,6 +42,8 @@ export interface HybridConfig {
     /** Estimated billable units per calendar month; 0 disables threshold alerts. */
     monthlyUnitLimit: number;
   };
+  /** How long a key that ran out of credits (or was rejected) is skipped before being tried again. */
+  keyCooldownS: number;
   breaker: {
     failureThreshold: number;
     failureWindowS: number;
@@ -114,6 +116,7 @@ export function getHybridConfig(env: Env = process.env): HybridConfig {
       maxCallsPerRequest: positiveInt(env, "HIKERAPI_MAX_CALLS_PER_REQUEST", 4),
       monthlyUnitLimit: positiveInt(env, "HIKERAPI_MONTHLY_UNIT_LIMIT", 0, 0),
     },
+    keyCooldownS: positiveInt(env, "KEY_COOLDOWN_S", 10 * 60),
     breaker: {
       failureThreshold: positiveInt(env, "BREAKER_FAILURE_THRESHOLD", 3),
       failureWindowS: positiveInt(env, "BREAKER_FAILURE_WINDOW_S", 60),

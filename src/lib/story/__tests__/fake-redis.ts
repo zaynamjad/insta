@@ -46,6 +46,12 @@ export class FakeRedis {
     return next;
   }
 
+  async ttl(key: string): Promise<number> {
+    const e = this.live(key);
+    if (!e) return -2;
+    return e.expiresAt === null ? -1 : Math.max(1, Math.ceil((e.expiresAt - Date.now()) / 1000));
+  }
+
   async expire(key: string, seconds: number): Promise<number> {
     const e = this.live(key);
     if (!e) return 0;

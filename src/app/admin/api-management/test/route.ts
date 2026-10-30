@@ -6,6 +6,7 @@ import { getKeyBalance } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance } from "@/lib/story/scrapecreators-balance";
 import { getTikHubBalance } from "@/lib/story/tikhub-balance";
 import { getRocketBalance } from "@/lib/story/rocketapi-balance";
+import { clearKeyMark } from "@/lib/story/key-health";
 import { recordCredits } from "@/lib/story/provider-stats";
 
 export const runtime = "nodejs";
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest) {
       const r = await getRocketBalance(keys[i]);
       if (r.status === "ok") {
         parts.push(`${tag} OK (${r.summary})`);
+        // The account reports credits again: stop skipping this key right away instead of waiting out the cooldown.
+        if (r.remaining === null || r.remaining > 0) await clearKeyMark("rocketapi", keys[i]);
       } else {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);

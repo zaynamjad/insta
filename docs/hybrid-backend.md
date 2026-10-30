@@ -56,6 +56,17 @@ GET + `Authorization: Bearer <token>` against `https://api.tikhub.io`. Prices pu
 
 POST `https://v1.rocketapi.io/<method>` with `Authorization: Token <key>`; the answer is wrapped as `{status:"done", response:{status_code, body}}` where `status_code` is Instagram's. Endpoints: `instagram/user/get_web_profile_info`, `…/get_stories` (ids), `…/get_media_by_username`, `…/get_highlights` (id), `instagram/highlight/get_stories` (ids), `instagram/media/get_info_by_shortcode`. Stories and Highlights need a numeric user id, so without a cached one it first fetches the profile (one extra call). Credits left: `GET /usage` plus the `x-ratelimit-requests-remaining/-limit` headers; the `/usage` body's field names are not published, so it is read by meaning and otherwise shown as raw numbers. RocketAPI publishes no per-request price, so only call counts are metered, and it states failed requests are not charged.
 
+### Several keys for one provider (e.g. two RocketAPI accounts)
+
+Add as many keys as you like for a provider; they are tried in the order shown on the card. For RocketAPI, when a key runs out of credits the **next RocketAPI key is used immediately, in the same lookup** — the router only moves on to the next provider once every usable RocketAPI key has failed.
+
+- A key that is out of credits (HTTP 402, or an error answer that talks about balance / credits / quota) or rejected (401/403) is marked unusable for `KEY_COOLDOWN_S` (default 10 minutes). Later lookups skip it without spending a call, so the first lookup after it dies pays one wasted call and everything after goes straight to the next key.
+- A plain rate limit (429) moves to the next key but does not mark the key, and a 5xx or generic failure never marks anything (those would fail on every key).
+- A marked key comes back by itself after the cooldown, or at once when **Test connection** shows credits left. The admin card shows "Out of credits — skipped for ~N min" beside the key. Marks are stored in Redis as a short fingerprint of the key, never the key itself; replacing a key in the admin gives it a fresh, unmarked state.
+- When every RocketAPI key is marked, a lookup fails instantly (zero calls) and the router falls back to the next provider in the order.
+- The per-request call budget gets one extra attempt per additional key, so walking through dead keys can't use up the budget before a good key is reached.
+- RocketAPI doesn't document its exact "out of credits" answer, so this recognises it broadly (see `CREDIT_WORDS` in `rocketapi-provider.ts`). If the admin card shows a key as healthy but the request log shows repeated RocketAPI failures at the same point, send me that response text and the wording can be added.
+
 ## Files
 
 Created:
@@ -67,7 +78,8 @@ Created:
 - `src/lib/story/lookup-support.ts` — TTL rules, media-URL expiry, shared profile entry.
 - `src/lib/story/instaloader-provider.ts` — client for the Python function.
 - `src/lib/story/circuit-breaker.ts` — Redis-backed per-provider circuit breaker.
-- `src/lib/story/call-budget.ts` — per-visitor-request cap on paid HTTP calls.
+- `src/lib/story/call-budget.ts` — per-visitor-request cap on paid HTTP calls (`budgetForKeys` adds one attempt per extra key).
+- `src/lib/story/key-health.ts` — remembers keys that are out of credits or rejected, so lookups skip them.
 - `src/lib/story/usage.ts` — HikerAPI billable-unit metering, monthly thresholds, TikHub USD / RocketAPI call metering, cache hit/miss metrics.
 - `src/lib/story/tikhub-provider.ts`, `rocketapi-provider.ts` — the two newer providers; `tikhub-balance.ts`, `rocketapi-balance.ts` — credits left.
 - `src/lib/story/instagram-normalize.ts` — shared, tolerant normalizer for the Instagram JSON those two vendors pass through (mobile-app and web/GraphQL shapes); an unrecognised response is an error, never an empty result.
@@ -161,6 +173,7 @@ Expected effect on HikerAPI units (before → after, **calculated, not measured*
 | `HIKERAPI_MAX_CALLS_PER_REQUEST` | 4 | HikerAPI HTTP calls per visitor request. |
 | `PROVIDER_MAX_CALLS_PER_REQUEST` | 4 | The same cap for TikHub and RocketAPI (each has its own budget). |
 | `HIKERAPI_MONTHLY_UNIT_LIMIT` | 0 (off) | Estimated billable units per month, for alerts. |
+| `KEY_COOLDOWN_S` | 600 | How long a key that is out of credits (or rejected) is skipped before being tried again. |
 | `BREAKER_FAILURE_THRESHOLD` / `_FAILURE_WINDOW_S` / `_OPEN_S` | 3 / 60 / 300 | Circuit breaker. |
 
 All provider keys (HikerAPI, Scrape Creators, TikHub, RocketAPI) are managed in

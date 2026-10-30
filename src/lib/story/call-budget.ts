@@ -18,6 +18,15 @@ export class CallBudgetError extends ProviderError {
  * serve the request from a different provider, but this one is not called
  * again within the same visitor request.
  */
+/**
+ * The call allowance for a provider with several keys: the normal cap plus one
+ * extra attempt per additional key, so working through exhausted keys of the
+ * same provider can't use up the budget before a good key is reached.
+ */
+export function budgetForKeys(maxCalls: number, keyCount: number): number {
+  return maxCalls + Math.max(0, keyCount - 1);
+}
+
 export class CallBudget {
   private used = 0;
 

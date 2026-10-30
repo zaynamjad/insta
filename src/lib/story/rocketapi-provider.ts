@@ -7,6 +7,7 @@ import type { HighlightMeta } from "@/types/highlight";
 import { validateUsername } from "./validation";
 import { checkOutboundRateLimit } from "./rate-limit";
 import { getAllApiKeys } from "./key-store";
+import { markKeyUnavailable, usableKeys, type KeyIssue } from "./key-health";
 import { CallBudget } from "./call-budget";
 import { recordPaidCall } from "./usage";
 import {
@@ -36,6 +37,9 @@ const METHOD = {
 } as const;
 
 type Outcome = { kind: "ok"; body: unknown } | { kind: "notFound" };
+
+/** Wording of an out-of-credits answer. RocketAPI doesn't document its exact error, so this is deliberately broad. */
+const CREDIT_WORDS = /insufficient|balance|credit|quota|top.?up|payment|out of (requests|funds)/i;
 
 interface RocketEnvelope {
   status?: string;
@@ -171,34 +175,53 @@ export class RocketApiStoryProvider implements StoryProvider {
   }
 
   /**
-   * Tries each configured key for problems that are specific to a key — 401/403
-   * (rejected), 402 (balance empty), 429 (rate limited) — and returns the first
-   * success or a genuine "not found". Anything else (5xx, an Instagram-side
-   * refusal inside the envelope, a timeout) is not something another key would
-   * change, so it throws at once and the router moves to the next provider.
+   * Works through the account's RocketAPI keys in order and returns the first
+   * success (or genuine "not found"). A key that has run out of credits or was
+   * rejected is marked unusable for a while and the NEXT KEY of the same
+   * account is tried straight away — the router only moves on to another
+   * provider once every usable RocketAPI key has failed. Keys already known to
+   * be dead are skipped without spending a call.
+   *
+   * How a key is judged: HTTP 402 means out of credits; 401/403 means the key
+   * is rejected; 429 means rate-limited (try the next key, but don't mark this
+   * one — it recovers on its own); and any other failing answer, or a "done"-less
+   * envelope, whose text talks about balance / credits / quota is treated as out
+   * of credits. Anything else (a 5xx, an Instagram-side refusal, a timeout) is
+   * not something another key would change, so it throws at once.
    */
   private async request(method: string, payload: Record<string, unknown>): Promise<Outcome> {
-    const keys = await getAllApiKeys("rocketapi");
+    const all = await getAllApiKeys("rocketapi");
+    const keys = await usableKeys("rocketapi", all);
+    if (keys.length === 0) {
+      throw new ProviderError(
+        "Every RocketAPI key is out of credits or was rejected.",
+        "UPSTREAM_ERROR",
+        `keys=${all.length}`,
+        true,
+      );
+    }
     let lastError: ProviderError | null = null;
 
     for (let i = 0; i < keys.length; i++) {
       const res = await this.attempt(method, payload, keys[i]);
+      const position = `key ${i + 1}/${keys.length}`;
 
-      if (res.status === 401 || res.status === 403 || res.status === 402 || res.status === 429) {
-        lastError = new ProviderError(
-          res.status === 429
-            ? "Rate limited by RocketAPI."
-            : res.status === 402
-              ? "RocketAPI balance is empty."
-              : "RocketAPI rejected the API key.",
-          res.status === 429 ? "RATE_LIMITED" : "UPSTREAM_ERROR",
-          `status=${res.status}, key ${i + 1}/${keys.length}`,
-          true,
-        );
-        continue;
-      }
       if (!res.ok) {
-        throw new ProviderError("RocketAPI returned an unexpected status.", "UPSTREAM_ERROR", `status=${res.status}`, true);
+        const text = await this.readText(res);
+        const issue: KeyIssue | "rate_limited" | null =
+          // Only a client-side (4xx) answer can say "out of credits"; a 5xx is an outage, not a balance problem.
+          res.status === 402 || (res.status < 500 && CREDIT_WORDS.test(text))
+            ? "out_of_credits"
+            : res.status === 401 || res.status === 403
+              ? "rejected"
+              : res.status === 429
+                ? "rate_limited"
+                : null;
+        if (!issue) {
+          throw new ProviderError("RocketAPI returned an unexpected status.", "UPSTREAM_ERROR", `status=${res.status}`, true);
+        }
+        lastError = await this.skipKey(keys[i], issue, res.status, position);
+        continue;
       }
 
       let envelope: RocketEnvelope;
@@ -208,6 +231,11 @@ export class RocketApiStoryProvider implements StoryProvider {
         throw malformed("envelope");
       }
       if (envelope.status !== "done" || !envelope.response) {
+        // A balance problem can arrive as a 200 whose envelope isn't "done"; that is a key problem, not a generic failure.
+        if (CREDIT_WORDS.test(JSON.stringify(envelope))) {
+          lastError = await this.skipKey(keys[i], "out_of_credits", res.status, position);
+          continue;
+        }
         throw new ProviderError("RocketAPI could not complete the request.", "UPSTREAM_ERROR", `status=${envelope.status}`, true);
       }
 
@@ -225,6 +253,40 @@ export class RocketApiStoryProvider implements StoryProvider {
     }
 
     throw lastError ?? new ProviderError("RocketAPI is unavailable.", "UPSTREAM_ERROR", undefined, true);
+  }
+
+  /** Records why a key can't be used (dead keys are skipped for a while) and returns the error to report if no key works. */
+  private async skipKey(
+    key: string,
+    issue: KeyIssue | "rate_limited",
+    status: number,
+    position: string,
+  ): Promise<ProviderError> {
+    if (issue !== "rate_limited") {
+      await markKeyUnavailable("rocketapi", key, issue);
+      console.warn(
+        `[rocketapi] ${position} is ${issue === "out_of_credits" ? "out of credits" : "rejected"}; trying the next RocketAPI key and skipping this one for a while`,
+      );
+    }
+    return new ProviderError(
+      issue === "rate_limited"
+        ? "Rate limited by RocketAPI."
+        : issue === "out_of_credits"
+          ? "RocketAPI balance is empty."
+          : "RocketAPI rejected the API key.",
+      issue === "rate_limited" ? "RATE_LIMITED" : "UPSTREAM_ERROR",
+      `status=${status}, ${position}`,
+      true,
+    );
+  }
+
+  /** The start of an error response, for classification only — never logged or shown. */
+  private async readText(res: Response): Promise<string> {
+    try {
+      return (await res.text()).slice(0, 500);
+    } catch {
+      return "";
+    }
   }
 
   private async attempt(method: string, payload: Record<string, unknown>, key: string): Promise<Response> {

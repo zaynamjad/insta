@@ -5,7 +5,7 @@ import { ScrapeCreatorsStoryProvider } from "./scrapecreators-provider";
 import { InstaloaderStoryProvider } from "./instaloader-provider";
 import { TikHubStoryProvider } from "./tikhub-provider";
 import { RocketApiStoryProvider } from "./rocketapi-provider";
-import { CallBudget } from "./call-budget";
+import { CallBudget, budgetForKeys } from "./call-budget";
 import { getHybridConfig } from "./hybrid-config";
 import { RoutedStoryProvider, type RoutingSnapshot, type RouteClients } from "./provider-router";
 import { getAllApiKeys } from "./key-store";
@@ -61,7 +61,10 @@ export async function getProvider(): Promise<StoryProvider> {
     hikerapi: new HikerApiStoryProvider(new CallBudget(config.hiker.maxCallsPerRequest, "HikerAPI")),
     scrapecreators: scrapeCreators,
     tikhub: new TikHubStoryProvider(new CallBudget(config.maxCallsPerRequest, "TikHub")),
-    rocketapi: new RocketApiStoryProvider(new CallBudget(config.maxCallsPerRequest, "RocketAPI")),
+    // Extra allowance per additional key, so skipping an exhausted RocketAPI key never costs the budget a good one needs.
+    rocketapi: new RocketApiStoryProvider(
+      new CallBudget(budgetForKeys(config.maxCallsPerRequest, keyLists[PROVIDER_IDS.indexOf("rocketapi")].length), "RocketAPI"),
+    ),
   };
 
   // Instaloader alone can't serve Stories or Highlights, so at least one keyed provider is required to route at all.

@@ -9,6 +9,7 @@ vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true
 import { RocketApiStoryProvider } from "../rocketapi-provider";
 import { CallBudget } from "../call-budget";
 import { getMonthlyUsage } from "../usage";
+import { resetKeyHealthForTests } from "../key-health";
 
 /** RocketAPI wraps Instagram's answer: { status: "done", response: { status_code, content_type, body } }. */
 const done = (body: unknown, instagramStatus = 200) =>
@@ -21,6 +22,7 @@ const http = (code: number) => new Response("", { status: code });
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   redis = new FakeRedis();
+  resetKeyHealthForTests();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -136,6 +138,9 @@ describe("RocketApiStoryProvider requests and mapping", () => {
 describe("RocketApiStoryProvider failures", () => {
   it("rotates to the next key on a rejected key, empty balance or rate limit", async () => {
     for (const code of [401, 402, 429]) {
+      // A 401/402 now marks the first key as dead, so every case starts from a clean slate.
+      redis = new FakeRedis();
+      resetKeyHealthForTests();
       fetchMock.mockReset().mockResolvedValueOnce(http(code)).mockResolvedValueOnce(done({ reels_media: [] }));
       expect(await new RocketApiStoryProvider().getStories("alice", { userId: "1" })).toEqual([]);
       expect(initOf(1).headers.authorization).toBe("Token rk2");
