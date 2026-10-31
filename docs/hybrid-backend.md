@@ -58,14 +58,18 @@ POST `https://v1.rocketapi.io/<method>` with `Authorization: Token <key>`; the a
 
 ### Several keys for one provider (e.g. two RocketAPI accounts)
 
-Add as many keys as you like for a provider; they are tried in the order shown on the card. For RocketAPI, when a key runs out of credits the **next RocketAPI key is used immediately, in the same lookup** — the router only moves on to the next provider once every usable RocketAPI key has failed.
+Add as many keys as you like for a provider; they are tried in the order shown on its card. For RocketAPI, when a key fails the **next RocketAPI key is used immediately, in the same lookup** — the router only moves on to the next provider once every usable RocketAPI key has failed.
 
-- A key that is out of credits (HTTP 402, or an error answer that talks about balance / credits / quota) or rejected (401/403) is marked unusable for `KEY_COOLDOWN_S` (default 10 minutes). Later lookups skip it without spending a call, so the first lookup after it dies pays one wasted call and everything after goes straight to the next key.
-- A plain rate limit (429) moves to the next key but does not mark the key, and a 5xx or generic failure never marks anything (those would fail on every key).
-- A marked key comes back by itself after the cooldown, or at once when **Test connection** shows credits left. The admin card shows "Out of credits — skipped for ~N min" beside the key. Marks are stored in Redis as a short fingerprint of the key, never the key itself; replacing a key in the admin gives it a fresh, unmarked state.
-- When every RocketAPI key is marked, a lookup fails instantly (zero calls) and the router falls back to the next provider in the order.
-- The per-request call budget gets one extra attempt per additional key, so walking through dead keys can't use up the budget before a good key is reached.
-- RocketAPI doesn't document its exact "out of credits" answer, so this recognises it broadly (see `CREDIT_WORDS` in `rocketapi-provider.ts`). If the admin card shows a key as healthy but the request log shows repeated RocketAPI failures at the same point, send me that response text and the wording can be added.
+RocketAPI reports key problems as an ordinary HTTP 200 with `{"status":"error","message":"..."}` (an invalid token is exactly that) and doesn't document the messages, so rotation does **not** depend on recognising the wording: any failing answer that could be about the key — an error envelope or a non-OK HTTP status — moves to the next key. RocketAPI states it never charges failed requests, so the extra attempts cost nothing. Only a timeout / network failure or an Instagram-side refusal inside a normal answer stops at once (those say nothing about the key).
+
+What is remembered, so later lookups don't re-try a dead key first:
+- **Hard mark** (`KEY_COOLDOWN_S`, default 10 min): RocketAPI says the key is out of credits (HTTP 402 or wording about balance / credits / quota) or rejected (401/403, "invalid access token"). The key is skipped without spending a call.
+- **Soft mark** (2 min): the key failed in a way we couldn't classify, **and a later key then succeeded on the same lookup** — proof the failure was that key's. It goes to the back of the line but is still tried as a last resort, so a flaky run can never switch RocketAPI off.
+- **No mark**: rate limits (429 / "rate limit" wording), and any failure that hits every key (a general problem, not a key's).
+- A marked key comes back by itself after its cooldown, or at once when **Test connection** shows credits left. The admin card shows "Out of credits / Rejected / Failing — skipped for ~N min" beside the key. Marks are stored in Redis as a short fingerprint of the key, never the key itself; replacing a key in the admin gives it a fresh state.
+- When every key is hard-marked, a lookup fails instantly (zero calls) and the router falls back to the next provider.
+- The per-request call budget gets one extra attempt per additional key, so working through dead keys can't use it up before a good key is reached.
+- The admin "Recent requests" log now includes RocketAPI's own message (keys redacted) — e.g. "RocketAPI could not complete the request: <message>" — so an unexpected answer can be identified.
 
 ## Files
 

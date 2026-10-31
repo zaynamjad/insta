@@ -421,7 +421,7 @@ function ProviderCard({
               {b.text}
               {keyIssues[i] && (
                 <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600">
-                  {keyIssues[i]!.issue === "out_of_credits" ? "Out of credits" : "Rejected"} — skipped
+                  {keyIssues[i]!.issue === "out_of_credits" ? "Out of credits" : keyIssues[i]!.issue === "rejected" ? "Rejected" : "Failing"} — skipped
                   {keyIssues[i]!.retryInS > 0 ? ` for ~${Math.ceil(keyIssues[i]!.retryInS / 60)} min` : ""}
                 </span>
               )}

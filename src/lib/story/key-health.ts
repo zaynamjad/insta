@@ -20,7 +20,15 @@ import { getHybridConfig } from "./hybrid-config";
  * fresh, unmarked fingerprint.
  */
 
-export type KeyIssue = "out_of_credits" | "rejected";
+/**
+ * - `out_of_credits` / `rejected`: the provider said so (hard marks, full cooldown).
+ * - `failing`: the key failed in a way we couldn't classify while ANOTHER key of the
+ *   same provider succeeded on the same request — so the failure was this key's.
+ *   Soft mark: a short cooldown, and still tried if nothing else is left.
+ */
+export type KeyIssue = "out_of_credits" | "rejected" | "failing";
+
+const SOFT_COOLDOWN_CAP_S = 120;
 
 const PREFIX = "key-health:";
 const memory = new Map<string, { issue: KeyIssue; until: number }>();
@@ -30,7 +38,8 @@ function slot(provider: string, key: string): string {
 }
 
 export async function markKeyUnavailable(provider: string, key: string, issue: KeyIssue): Promise<void> {
-  const { keyCooldownS } = getHybridConfig();
+  const configured = getHybridConfig().keyCooldownS;
+  const keyCooldownS = issue === "failing" ? Math.min(configured, SOFT_COOLDOWN_CAP_S) : configured;
   const id = slot(provider, key);
   const redis = getRedisClient();
   if (!redis) {
@@ -57,7 +66,7 @@ export async function getKeyIssue(provider: string, key: string): Promise<{ issu
   if (!redis) return null;
   try {
     const value = await redis.get<string>(id);
-    if (value !== "out_of_credits" && value !== "rejected") return null;
+    if (value !== "out_of_credits" && value !== "rejected" && value !== "failing") return null;
     const ttl = await redis.ttl(id);
     return { issue: value, retryInS: ttl > 0 ? ttl : 0 };
   } catch {
@@ -65,10 +74,16 @@ export async function getKeyIssue(provider: string, key: string): Promise<{ issu
   }
 }
 
-/** The keys that may be tried now, in their original order. */
+/**
+ * The keys to try, in order: first those with no mark (in their original order), then — as a last
+ * resort — the ones that are only *softly* marked (`failing`), so a flaky run can never switch a
+ * whole provider off. Keys that are out of credits or rejected are left out entirely.
+ */
 export async function usableKeys(provider: string, keys: string[]): Promise<string[]> {
   const issues = await Promise.all(keys.map((k) => getKeyIssue(provider, k)));
-  return keys.filter((_, i) => issues[i] === null);
+  const clean = keys.filter((_, i) => issues[i] === null);
+  const soft = keys.filter((_, i) => issues[i]?.issue === "failing");
+  return [...clean, ...soft];
 }
 
 export async function clearKeyMark(provider: string, key: string): Promise<void> {

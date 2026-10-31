@@ -147,14 +147,17 @@ describe("RocketApiStoryProvider failures", () => {
     }
   });
 
-  it("does not rotate for a 5xx, a non-done envelope or an Instagram-side refusal — it fails at once", async () => {
+  it("every key is tried before giving up on a 5xx or an error envelope; an Instagram-side refusal fails at once", async () => {
     fetchMock.mockImplementation(async () => http(503));
     await expect(new RocketApiStoryProvider().getStories("alice", { userId: "1" })).rejects.toMatchObject({ retryable: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
+    // RocketAPI reports key problems as a 200 with an error envelope, so every key is tried before giving up.
+    redis = new FakeRedis();
+    resetKeyHealthForTests();
     fetchMock.mockReset().mockImplementation(async () => new Response(JSON.stringify({ status: "failed" }), { status: 200 }));
     await expect(new RocketApiStoryProvider().getStories("alice", { userId: "1" })).rejects.toMatchObject({ retryable: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     fetchMock.mockReset().mockImplementation(async () => done(null, 429));
     await expect(new RocketApiStoryProvider().getStories("alice", { userId: "1" })).rejects.toMatchObject({ code: "RATE_LIMITED", retryable: true });
