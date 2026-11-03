@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import type { Profile } from "@/types/profile";
 import type { Story } from "@/types/story";
 import { DownloadButton } from "./DownloadButton";
+import { FallbackImage } from "./FallbackImage";
 
 const SWIPE_CLOSE_THRESHOLD = 80;
 const SWIPE_NAV_THRESHOLD = 50;
@@ -141,12 +142,7 @@ export function StoryViewerModal({
             <div className="h-8 w-8 overflow-hidden rounded-full brand-gradient p-[1.5px]">
               <div className="h-full w-full overflow-hidden rounded-full bg-black">
                 {profile.profileImage && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={profile.profileImage}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
+                  <FallbackImage src={profile.profileImage} alt="" className="h-full w-full object-cover" />
                 )}
               </div>
             </div>

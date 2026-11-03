@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import { notFound } from "next/navigation";
 import { lookupStory } from "@/lib/story/lookup";
 import { validateUsername } from "@/lib/story/validation";
@@ -8,6 +7,7 @@ import { getOgLocale } from "@/i18n/locales";
 import { profilePageSchema } from "@/lib/seo/schema";
 import { JsonLd } from "@/components/JsonLd";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { FallbackImage } from "@/components/story-tool/FallbackImage";
 import { formatCount } from "@/lib/format";
 
 type Props = PageProps<"/[locale]/profile/[username]">;
@@ -105,13 +105,17 @@ export default async function ProfilePage({ params }: Props) {
         <div className="h-24 w-24 overflow-hidden rounded-full brand-gradient p-[3px]">
           <div className="h-full w-full overflow-hidden rounded-full bg-surface">
             {profile.profileImage ? (
-              <Image
+              <FallbackImage
                 src={profile.profileImage}
                 alt={profile.username}
                 width={96}
                 height={96}
-                unoptimized
                 className="h-full w-full object-cover"
+                fallback={
+                  <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-foreground/40">
+                    {profile.username.slice(0, 2).toUpperCase()}
+                  </div>
+                }
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-foreground/40">

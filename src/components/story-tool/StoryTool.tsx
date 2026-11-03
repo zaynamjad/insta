@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { validateUsername } from "@/lib/story/validation";
@@ -16,6 +15,7 @@ import { PostsGrid } from "./PostsGrid";
 import { HighlightsGrid } from "./HighlightsGrid";
 import { ProfilePictureTab } from "./ProfilePictureTab";
 import { DownloadButton } from "./DownloadButton";
+import { FallbackImage } from "./FallbackImage";
 import { RecaptchaChallenge, RecaptchaCancelledError, type RecaptchaHandle } from "./RecaptchaChallenge";
 import { SinglePostResult } from "./SinglePostResult";
 import { SingleHighlightResult } from "./SingleHighlightResult";
@@ -457,20 +457,25 @@ function ProfileHeader({ profile }: { profile: Profile }) {
       <div className="flex items-start gap-4 sm:gap-6">
         <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full brand-gradient p-[3px] sm:h-24 sm:w-24">
           <div className="h-full w-full overflow-hidden rounded-full bg-surface p-[2px]">
-            {profile.profileImage ? (
-              <Image
-                src={profile.profileImage}
-                alt={profile.username}
-                width={96}
-                height={96}
-                className="h-full w-full rounded-full object-cover"
-                unoptimized
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center rounded-full text-lg font-semibold text-foreground/40">
-                {profile.username.slice(0, 2).toUpperCase()}
-              </div>
-            )}
+            {(() => {
+              const initials = (
+                <div className="flex h-full w-full items-center justify-center rounded-full text-lg font-semibold text-foreground/40">
+                  {profile.username.slice(0, 2).toUpperCase()}
+                </div>
+              );
+              return profile.profileImage ? (
+                <FallbackImage
+                  src={profile.profileImage}
+                  alt={profile.username}
+                  width={96}
+                  height={96}
+                  className="h-full w-full rounded-full object-cover"
+                  fallback={initials}
+                />
+              ) : (
+                initials
+              );
+            })()}
           </div>
         </div>
 

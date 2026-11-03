@@ -20,7 +20,10 @@ const ALLOWED_HOST_PATTERN = /^([a-z0-9-]+\.)+(cdninstagram\.com|fbcdn\.net)$/i;
 
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
-  const rateLimit = checkClientRateLimit(ip);
+  const inline = req.nextUrl.searchParams.get("inline") === "1";
+  // Showing an image on the page is not a search: it gets its own, larger allowance so avatars can't use up the
+  // visitor's search/download quota (and vice versa).
+  const rateLimit = inline ? checkClientRateLimit(`inline:${ip}`, 90) : checkClientRateLimit(ip);
   if (!rateLimit.allowed) {
     return NextResponse.json({ error: "Too many requests. Please wait a moment and try again." }, { status: 429 });
   }
@@ -30,8 +33,6 @@ export async function GET(req: NextRequest) {
   // via <img src> even though the exact same URL fetches fine server-side)
   // — same allowlist/size/timeout guards as a download, just without forcing
   // a file save and with real caching instead of no-store.
-  const inline = req.nextUrl.searchParams.get("inline") === "1";
-
   const rawUrl = req.nextUrl.searchParams.get("url");
   if (!rawUrl) {
     return NextResponse.json({ error: "Missing url parameter." }, { status: 400 });
@@ -101,7 +102,8 @@ export async function GET(req: NextRequest) {
       "Content-Type": contentType,
       "Content-Length": String(received),
       ...(inline
-        ? { "Cache-Control": "private, max-age=3600" }
+        ? // The response depends only on the URL, so the CDN may share it between visitors.
+          { "Cache-Control": "public, max-age=3600, s-maxage=43200", "Cross-Origin-Resource-Policy": "cross-origin" }
         : {
             "Content-Disposition": `attachment; filename="${filename}"`,
             "Cache-Control": "no-store",
