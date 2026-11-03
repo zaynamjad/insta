@@ -6,6 +6,7 @@ const store = vi.hoisted(() => ({ keys: ["rk1", "rk2", "rk3"] as string[] }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => redis }));
 vi.mock("../key-store", () => ({ getAllApiKeys: vi.fn(async () => store.keys) }));
 vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true, retryAfterSeconds: 0 }) }));
+vi.mock("../key-retirement", () => ({ retireExhaustedKey: vi.fn(async () => "not_confirmed") }));
 vi.mock("../provider-stats", () => ({ recordAttempt: vi.fn(async () => {}) }));
 
 import { RocketApiStoryProvider } from "../rocketapi-provider";
@@ -14,6 +15,7 @@ import { clearKeyMark, getKeyIssue, resetKeyHealthForTests } from "../key-health
 import { RoutedStoryProvider, type RouteClients } from "../provider-router";
 import { DEFAULT_PROVIDER_SETTINGS, ROUTE_PROVIDER_IDS, type RouteProviderId } from "../provider-settings";
 import { resetBreakersForTests } from "../circuit-breaker";
+import { retireExhaustedKey } from "../key-retirement";
 import type { StoryProvider } from "../provider";
 
 /** RocketAPI wraps Instagram's answer: { status: "done", response: { status_code, content_type, body } }. */
@@ -30,6 +32,7 @@ beforeEach(() => {
   store.keys = ["rk1", "rk2", "rk3"];
   resetKeyHealthForTests();
   resetBreakersForTests();
+  vi.mocked(retireExhaustedKey).mockClear();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -325,5 +328,47 @@ describe("RocketAPI reports key problems as HTTP 200 + {status:'error'} - whatev
     );
     expect(await router.getStories("alice", { userId: "1" })).toHaveLength(1);
     expect(fallback.getStories).not.toHaveBeenCalled();
+  });
+});
+
+describe("an exhausted key is handed to the clean-up that removes it (only once /usage confirms it)", () => {
+  it("a key RocketAPI says is out of credits is offered for removal, after the lookup is served", async () => {
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    expect(await lookup()).toHaveLength(1);
+    expect(retireExhaustedKey).toHaveBeenCalledTimes(1);
+    expect(retireExhaustedKey).toHaveBeenCalledWith("rocketapi", "rk1", expect.any(String));
+  });
+
+  it("a key that failed where the next key worked is offered too (the real-world unclassified failure)", async () => {
+    fetchMock.mockResolvedValueOnce(envelope({ status: "error", message: "Request could not be processed" })).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(retireExhaustedKey).toHaveBeenCalledWith("rocketapi", "rk1", "failed where the next key worked");
+  });
+
+  it("every dead key is offered, including when all of them fail", async () => {
+    fetchMock.mockImplementation(async () => http(402));
+    await expect(lookup()).rejects.toBeTruthy();
+    expect(vi.mocked(retireExhaustedKey).mock.calls.map((c) => c[1])).toEqual(["rk1", "rk2", "rk3"]);
+  });
+
+  it("a rejected key, a rate limit, a 5xx and a healthy lookup are never offered for removal", async () => {
+    fetchMock.mockResolvedValueOnce(http(401)).mockResolvedValueOnce(stories());
+    await lookup();
+    resetKeyHealthForTests();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(http(429)).mockResolvedValueOnce(stories());
+    await lookup();
+    resetKeyHealthForTests();
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(stories());
+    await lookup();
+    expect(retireExhaustedKey).not.toHaveBeenCalled();
+  });
+
+  it("a failing clean-up never breaks the lookup", async () => {
+    vi.mocked(retireExhaustedKey).mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
+    expect(await lookup()).toHaveLength(1);
   });
 });

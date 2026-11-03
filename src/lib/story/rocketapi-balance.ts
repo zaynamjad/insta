@@ -47,10 +47,14 @@ export function summarizeRocketUsage(body: unknown, headers: Pick<Headers, "get"
   const fields = numericFields(body);
   const find = (re: RegExp) => Object.entries(fields).find(([k]) => re.test(k))?.[1] ?? null;
 
-  const remaining = headerRemaining ?? find(/remain|left|available/);
   const limit = headerLimit ?? find(/limit|quota|total/);
+  const used = find(/used|spent|usage/);
+  // Many APIs report only the limit and what has been used; "left" is then the difference.
+  const remaining =
+    headerRemaining ??
+    find(/remain|left|available/) ??
+    (limit !== null && used !== null && used <= limit ? limit - used : null);
   const balance = find(/balance|credit/);
-  const used = find(/\bused\b|usage|spent/);
 
   const parts: string[] = [];
   if (remaining !== null) parts.push(`${remaining.toLocaleString()}${limit !== null ? ` of ${limit.toLocaleString()}` : ""} requests left`);
@@ -86,6 +90,15 @@ export async function getRocketBalance(key: string): Promise<RocketBalanceResult
       body = await res.json();
     } catch {
       // Headers alone can still answer the question.
+    }
+    // RocketAPI reports a bad key as HTTP 200 + {"status":"error","message":"Invalid access token"}, which must
+    // not be read as a working key just because the usage format wasn't recognised.
+    const envelope = body as { status?: unknown; message?: unknown } | null;
+    if (envelope && envelope.status === "error") {
+      const message = typeof envelope.message === "string" ? envelope.message : "";
+      return /access token|api.?key|unauthori[sz]ed|forbidden|authenticat/i.test(message)
+        ? { status: "invalid" }
+        : { status: "error", message: message.slice(0, 120) || "RocketAPI reported an error." };
     }
     const { summary, remaining } = summarizeRocketUsage(body, res.headers);
     return { status: "ok", summary, remaining };

@@ -5,6 +5,7 @@ let redis: FakeRedis | null;
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => redis }));
 vi.mock("../key-store", () => ({ getAllApiKeys: vi.fn(async () => ["rk1", "rk2"]) }));
 vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true, retryAfterSeconds: 0 }) }));
+vi.mock("../key-retirement", () => ({ retireExhaustedKey: vi.fn(async () => "not_confirmed") }));
 
 import { RocketApiStoryProvider } from "../rocketapi-provider";
 import { CallBudget } from "../call-budget";

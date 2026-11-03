@@ -8,6 +8,7 @@ import { validateUsername } from "./validation";
 import { checkOutboundRateLimit } from "./rate-limit";
 import { getAllApiKeys } from "./key-store";
 import { markKeyUnavailable, usableKeys } from "./key-health";
+import { retireExhaustedKey } from "./key-retirement";
 import { CallBudget } from "./call-budget";
 import { recordPaidCall } from "./usage";
 import {
@@ -217,6 +218,9 @@ export class RocketApiStoryProvider implements StoryProvider {
    *    fails there is no marking at all.
    * Only a timeout / network failure or an Instagram-side refusal (a "done" answer carrying Instagram's
    * own error) says nothing about the key, so those throw at once.
+   *
+   * A key that looks out of credits (RocketAPI said so, or it failed where the next key worked) is then
+   * removed from the admin list — but only once RocketAPI's /usage confirms 0 left (see key-retirement).
    */
   private async request(method: string, payload: Record<string, unknown>): Promise<Outcome> {
     const all = await getAllApiKeys("rocketapi");
@@ -229,6 +233,22 @@ export class RocketApiStoryProvider implements StoryProvider {
         true,
       );
     }
+    const retire: { key: string; why: string }[] = []; // keys that look out of credits: removed once /usage confirms it
+    try {
+      return await this.walkKeys(method, payload, all, keys, retire);
+    } finally {
+      // After the lookup has its answer, so the visitor never waits on the clean-up.
+      await this.retireKeys(retire);
+    }
+  }
+
+  private async walkKeys(
+    method: string,
+    payload: Record<string, unknown>,
+    all: string[],
+    keys: string[],
+    retire: { key: string; why: string }[],
+  ): Promise<Outcome> {
     let lastError: ProviderError | null = null;
     const suspects: string[] = []; // keys that failed in an unclassifiable way
 
@@ -256,11 +276,13 @@ export class RocketApiStoryProvider implements StoryProvider {
       if (failure) {
         lastError = await this.skipKey(keys[i], failure, res.status, position);
         if (failure.kind === "unknown") suspects.push(keys[i]);
+        if (failure.kind === "out_of_credits") retire.push({ key: keys[i], why: failure.message || `HTTP ${res.status}` });
         continue;
       }
 
       // This key was served. Any earlier key that failed unclassifiably failed because of itself.
       await this.markSuspects(suspects);
+      for (const key of suspects) retire.push({ key, why: "failed where the next key worked" });
 
       const inner = envelope!.response!.status_code;
       if (inner === 404) return { kind: "notFound" };
@@ -302,6 +324,20 @@ export class RocketApiStoryProvider implements StoryProvider {
       `status=${status}, ${position}`,
       true,
     );
+  }
+
+  /**
+   * Removes keys whose account has run out of credits from the admin list. `retireExhaustedKey` only
+   * does so when RocketAPI's own /usage confirms 0 left, and never throws.
+   */
+  private async retireKeys(retire: { key: string; why: string }[]): Promise<void> {
+    for (const { key, why } of retire) {
+      try {
+        await retireExhaustedKey("rocketapi", key, why);
+      } catch (err) {
+        console.error("[rocketapi] clean-up of an exhausted key failed:", err instanceof Error ? err.message : err);
+      }
+    }
   }
 
   private async markSuspects(suspects: string[]): Promise<void> {

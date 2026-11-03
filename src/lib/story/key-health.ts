@@ -33,8 +33,13 @@ const SOFT_COOLDOWN_CAP_S = 120;
 const PREFIX = "key-health:";
 const memory = new Map<string, { issue: KeyIssue; until: number }>();
 
+/** A short one-way fingerprint of a key, safe to put in Redis key names and logs. */
+export function keyFingerprint(key: string): string {
+  return crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
+}
+
 function slot(provider: string, key: string): string {
-  return `${PREFIX}${provider}:${crypto.createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
+  return `${PREFIX}${provider}:${keyFingerprint(key)}`;
 }
 
 export async function markKeyUnavailable(provider: string, key: string, issue: KeyIssue): Promise<void> {

@@ -69,7 +69,15 @@ What is remembered, so later lookups don't re-try a dead key first:
 - A marked key comes back by itself after its cooldown, or at once when **Test connection** shows credits left. The admin card shows "Out of credits / Rejected / Failing — skipped for ~N min" beside the key. Marks are stored in Redis as a short fingerprint of the key, never the key itself; replacing a key in the admin gives it a fresh state.
 - When every key is hard-marked, a lookup fails instantly (zero calls) and the router falls back to the next provider.
 - The per-request call budget gets one extra attempt per additional key, so working through dead keys can't use it up before a good key is reached.
+- **Exhausted RocketAPI keys are removed from the list automatically.** When a key looks out of credits (RocketAPI said so, or it failed where the next key worked), `key-retirement.ts` asks RocketAPI's own `/usage` for that key and, **only if it reports 0 requests left**, deletes the key from the admin list (after the visitor's lookup has been answered). A removed key is gone — the app keeps no copy — so there is no removal on a hunch: if `/usage` errors, can't be read, or shows anything above 0, the key is kept (and still skipped for a while) and can be removed by hand. One removal runs at a time (Redis lock) so overlapping lookups can't bring a removed key back; a failed write (e.g. no `VERCEL_API_TOKEN`) leaves the key in the list but still skipped. The admin card lists what was removed (label and a masked fragment, never the key); top the account up and add its key again to use it. Only RocketAPI does this.
+- `/usage` answers a bad key with HTTP 200 + `{"status":"error"}`; that is now reported as "rejected", not "Key OK". "Requests left" is also worked out as limit − used when that is all the usage body reports.
 - The admin "Recent requests" log now includes RocketAPI's own message (keys redacted) — e.g. "RocketAPI could not complete the request: <message>" — so an unexpected answer can be identified.
+
+## Instagram images the browser refuses (profile pictures)
+
+Instagram's CDN marks some images — about one in eight profile pictures — `Cross-Origin-Resource-Policy: same-origin`. The URL is valid and fetches fine from a server, but browsers refuse to show it on any other site (Chrome reports `ERR_BLOCKED_BY_RESPONSE.NotSameOrigin`), which shows as a broken image. Stories and post media are served cross-origin and are unaffected.
+
+`FallbackImage` (used for the profile picture in the search result, on `/profile/<user>/` and in the story viewer) tries the CDN URL directly, then retries through our own `/api/download?inline=1` proxy (Instagram hosts only), and finally shows the initials instead of a broken-image icon. Normal pictures never touch the proxy. The proxy gives avatar loads their own rate-limit bucket (so they can't use up a visitor's search quota) and a CDN-cacheable response with `Cross-Origin-Resource-Policy: cross-origin`.
 
 ## Files
 

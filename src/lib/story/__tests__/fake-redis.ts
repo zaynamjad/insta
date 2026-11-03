@@ -67,6 +67,23 @@ export class FakeRedis {
     return h;
   }
 
+  async lpush(key: string, ...values: string[]): Promise<number> {
+    const e = this.live(key);
+    const list = (e?.value as string[] | undefined) ?? [];
+    this.data.set(key, { value: [...values.reverse(), ...list], expiresAt: e?.expiresAt ?? null });
+    return list.length + values.length;
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<"OK"> {
+    const e = this.live(key);
+    if (e) e.value = (e.value as string[]).slice(start, stop + 1);
+    return "OK";
+  }
+
+  async lrange<T>(key: string, start: number, stop: number): Promise<T[]> {
+    return ((this.live(key)?.value as T[] | undefined) ?? []).slice(start, stop + 1);
+  }
+
   async hincrby(key: string, field: string, by: number): Promise<number> {
     const h = this.hash(key);
     h[field] = Number(h[field] ?? 0) + by;

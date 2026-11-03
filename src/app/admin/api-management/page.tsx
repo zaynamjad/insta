@@ -20,6 +20,7 @@ import { getHybridConfig } from "@/lib/story/hybrid-config";
 import { isSharedCacheAvailable } from "@/lib/story/shared-cache";
 import { isCircuitOpen } from "@/lib/story/circuit-breaker";
 import { getKeyIssue, type KeyIssue } from "@/lib/story/key-health";
+import { getRetiredKeys, type RetiredKey } from "@/lib/story/key-retirement";
 import { getMonthlyUsage, type MonthlyUsage } from "@/lib/story/usage";
 import { describeRoles } from "@/lib/story/provider-order";
 import { ProviderOrder, type ProviderRow } from "./ProviderOrder";
@@ -138,6 +139,8 @@ export default async function ApiManagementPage({
   const stored = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, storedLists[i]])) as Record<ApiProviderId, StoredApiKey[]>;
   const stats = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, statsList[i]])) as Record<ApiProviderId, ProviderStats | null>;
   const balances = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, balanceList[i]])) as Record<ApiProviderId, BalanceLabel[]>;
+  // Keys the app removed by itself because their account ran out of credits (RocketAPI only).
+  const retiredRocket = await getRetiredKeys("rocketapi");
   const keyIssues = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, issueList[i]])) as Record<ApiProviderId, KeyIssueInfo[]>;
   const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuitList[i]])) as Record<RouteProviderId, boolean>;
 
@@ -233,6 +236,7 @@ export default async function ApiManagementPage({
             stored={stored[id]}
             balances={balances[id]}
             keyIssues={keyIssues[id]}
+            retired={id === "rocketapi" ? retiredRocket : []}
           />
         ))}
       </div>
@@ -376,6 +380,7 @@ function ProviderCard({
   stored,
   balances,
   keyIssues,
+  retired,
 }: {
   provider: ApiProviderId;
   role: string;
@@ -384,6 +389,7 @@ function ProviderCard({
   stored: StoredApiKey[];
   balances: BalanceLabel[];
   keyIssues: KeyIssueInfo[];
+  retired: RetiredKey[];
 }) {
   const label = PROVIDER_LABELS[provider];
   const hasKeys = stored.length > 0;
@@ -430,6 +436,20 @@ function ProviderCard({
         </ul>
       ) : (
         <p className="mt-3 text-xs text-foreground/50">No key yet — add one below to use {label}.</p>
+      )}
+
+      {retired.length > 0 && (
+        <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-500">
+          <p className="font-semibold">Removed automatically — credits used up</p>
+          <ul className="mt-1 space-y-0.5">
+            {retired.map((r) => (
+              <li key={`${r.at}-${r.mask}`}>
+                {r.label} <code>{r.mask}</code> · {new Date(r.at).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-foreground/50">Top up that account and add its key again to use it.</p>
+        </div>
       )}
 
       <details className="mt-3" open={!hasKeys}>
