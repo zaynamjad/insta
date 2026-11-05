@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => redis }));
 vi.mock("../key-store", () => ({
-  getStoredKeys: vi.fn(async () => state.stored),
+  getStoredKeysFresh: vi.fn(async () => state.stored),
   writeStoredKeys: vi.fn(async (keys: { key: string }[]) => {
     if (state.failWrite) throw new Error("VERCEL_API_TOKEN is not configured — Global Config writes are disabled.");
     state.writes.push(keys.map((k) => k.key));

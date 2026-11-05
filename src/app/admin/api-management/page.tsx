@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
-import { getStoredKeys, type ApiProviderId, type StoredApiKey } from "@/lib/story/key-store";
+import { storedKeysFrom, type ApiProviderId, type StoredApiKey } from "@/lib/story/key-store";
 import { getKeyBalance, type KeyBalanceResult } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance, type ScrapeCreatorsBalanceResult } from "@/lib/story/scrapecreators-balance";
-import { getTikHubBalance, type TikHubBalanceResult } from "@/lib/story/tikhub-balance";
 import { getRocketBalance, type RocketBalanceResult } from "@/lib/story/rocketapi-balance";
+import { getConfigItems, readConfigItemsFresh, type ConfigItems } from "@/lib/story/provider-config";
 import {
-  getProviderSettings,
+  providerSettingsFrom,
   PROVIDER_IDS,
   PROVIDER_LABELS,
   providerLabel,
@@ -64,17 +64,6 @@ function scrapeCreatorsLabel(r: ScrapeCreatorsBalanceResult): BalanceLabel {
   return { text: `Couldn't check credits (${r.message})`, tone: "warn" };
 }
 
-function tikhubLabel(r: TikHubBalanceResult): BalanceLabel {
-  if (r.status === "ok") {
-    return {
-      text: `$${r.balanceUsd.toFixed(2)} balance + $${r.freeCreditUsd.toFixed(2)} free credit`,
-      tone: r.balanceUsd + r.freeCreditUsd <= 0 ? "bad" : "ok",
-    };
-  }
-  if (r.status === "invalid") return { text: "Token rejected (invalid or revoked)", tone: "warn" };
-  return { text: `Couldn't check balance (${r.message})`, tone: "warn" };
-}
-
 function rocketLabel(r: RocketBalanceResult): BalanceLabel {
   if (r.status === "ok") return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "bad" : "ok" };
   if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
@@ -87,8 +76,6 @@ async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<B
       return Promise.all(keys.map(async (k) => hikerLabel(await getKeyBalance(k.key))));
     case "scrapecreators":
       return Promise.all(keys.map(async (k) => scrapeCreatorsLabel(await getScrapeCreatorsBalance(k.key))));
-    case "tikhub":
-      return Promise.all(keys.map(async (k) => tikhubLabel(await getTikHubBalance(k.key))));
     case "rocketapi":
       return Promise.all(keys.map(async (k) => rocketLabel(await getRocketBalance(k.key))));
   }
@@ -122,11 +109,24 @@ export default async function ApiManagementPage({
     return <LoginView error={error} />;
   }
 
-  const [settings, usage, log, storedLists, statsList, circuitList] = await Promise.all([
-    getProviderSettings(),
+  // One fresh Global Config read (every key list + the routing settings) so the admin sees the
+  // current values; if it fails, show the cached snapshot and say so rather than an empty page.
+  let configWarning: string | null = null;
+  let configItems: ConfigItems;
+  try {
+    configItems = await readConfigItemsFresh();
+  } catch (err) {
+    configWarning = `Couldn't read the latest configuration from Global Config (${
+      err instanceof Error ? err.message : "unknown error"
+    }); showing the last known values.`;
+    configItems = await getConfigItems();
+  }
+  const settings = providerSettingsFrom(configItems);
+  const storedLists = PROVIDER_IDS.map((id) => storedKeysFrom(configItems, id));
+
+  const [usage, log, statsList, circuitList] = await Promise.all([
     getMonthlyUsage(),
     getRecentLog(20),
-    Promise.all(PROVIDER_IDS.map((id) => getStoredKeys(id))),
     Promise.all(PROVIDER_IDS.map((id) => getProviderStats(id))),
     Promise.all(ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id))),
   ]);
@@ -144,25 +144,11 @@ export default async function ApiManagementPage({
   const keyIssues = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, issueList[i]])) as Record<ApiProviderId, KeyIssueInfo[]>;
   const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuitList[i]])) as Record<RouteProviderId, boolean>;
 
-  const il = getHybridConfig().instaloader;
-
   // One status per provider, shared by the order list and the provider cards.
-  const statusOf = (id: RouteProviderId): Status => {
-    if (id === "instaloader") {
-      if (il.state === "disabled") return { text: "Off", tone: "off" };
-      if (il.state === "misconfigured") return { text: "Misconfigured", tone: "warn" };
-      if (!settings.enabled.instaloader) return { text: "Disabled", tone: "off" };
-      return circuitOpen.instaloader ? { text: "Paused (too many failures)", tone: "bad" } : { text: "Ready", tone: "ok" };
-    }
-    return keyedStatus(stored[id].length > 0, settings.enabled[id], circuitOpen[id], stats[id]);
-  };
+  const statusOf = (id: RouteProviderId): Status =>
+    keyedStatus(stored[id].length > 0, settings.enabled[id], circuitOpen[id], stats[id]);
 
   const creditOf = (id: RouteProviderId): string => {
-    if (id === "instaloader") {
-      if (il.state === "misconfigured") return il.problem;
-      if (il.state === "disabled") return "Free · profile and posts only · set INSTALOADER_ENABLED=true to turn it on";
-      return "Free · profile and posts only";
-    }
     const first = balances[id][0];
     if (!first) return "Add a key below";
     const more = stored[id].length - 1;
@@ -175,7 +161,7 @@ export default async function ApiManagementPage({
       id,
       label: PROVIDER_LABELS[id],
       enabled: settings.enabled[id],
-      ready: id === "instaloader" ? il.state === "ready" : stored[id].length > 0,
+      ready: stored[id].length > 0,
       status: status.text,
       tone: status.tone,
       credit: creditOf(id),
@@ -209,6 +195,11 @@ export default async function ApiManagementPage({
       {error && (
         <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-2.5 text-sm text-red-500">{error}</p>
       )}
+      {configWarning && (
+        <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-sm text-amber-600">
+          {configWarning}
+        </p>
+      )}
       {notice && (
         <p className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5 text-sm text-emerald-600">
           {notice}
@@ -219,7 +210,7 @@ export default async function ApiManagementPage({
         <h2 className="text-lg font-bold tracking-tight">Provider order</h2>
         <p className="mb-4 mt-1 text-sm text-foreground/60">
           Drag the rows (or use ▲ ▼) to set the order. Each lookup starts at the top and moves down only if a
-          provider fails. Scrape Creators and Instaloader have no Stories, so Stories skip them automatically.
+          provider fails. Scrape Creators has no Stories, so Stories skip it automatically.
         </p>
         <ProviderOrder rows={rows} maxProviders={settings.maxProviders} />
       </section>
@@ -285,9 +276,7 @@ function UsageSection({
   const config = getHybridConfig();
   const limit = config.hiker.monthlyUnitLimit;
   const units = usage?.hiker.unitsTotal ?? 0;
-  const paid = (id: "tikhub" | "rocketapi") => usage?.paid.find((p) => p.provider === id);
-  const tik = paid("tikhub");
-  const rocket = paid("rocketapi");
+  const rocket = usage?.paid.find((p) => p.provider === "rocketapi");
   const hits = usage?.cache.reduce((n, c) => n + c.hits, 0) ?? 0;
   const lookups = usage?.cache.reduce((n, c) => n + c.hits + c.misses, 0) ?? 0;
   const paused = ROUTE_PROVIDER_IDS.filter((id) => circuitOpen[id] && settings.enabled[id]);
@@ -303,10 +292,6 @@ function UsageSection({
               ? `${units.toLocaleString()}${limit > 0 ? ` / ${limit.toLocaleString()} (${Math.round((units / limit) * 100)}%)` : ""}`
               : "n/a (needs Redis)"
           }
-        />
-        <Stat
-          label="TikHub (est. spend)"
-          value={tik ? `${tik.callsTotal.toLocaleString()} calls · ~$${(tik.estimatedUsd ?? 0).toFixed(3)}` : "n/a"}
         />
         <Stat label="RocketAPI" value={rocket ? `${rocket.callsTotal.toLocaleString()} calls` : "n/a"} />
         <Stat
@@ -359,7 +344,7 @@ function UsageSection({
                         {PROVIDER_LABELS[p.provider]} · {e.endpoint}
                       </td>
                       <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
-                      <td className="py-0.5">{e.usd !== null ? `~$${e.usd.toFixed(3)}` : "—"}</td>
+                      <td className="py-0.5">—</td>
                     </tr>
                   )),
                 )}
@@ -469,7 +454,7 @@ function ProviderCard({
             type="text"
             name="key"
             required
-            placeholder={provider === "tikhub" ? "TikHub API token" : `${label} API key`}
+            placeholder={`${label} API key`}
             className="min-w-0 flex-1 rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm outline-none"
             autoComplete="off"
             spellCheck={false}
@@ -503,9 +488,6 @@ function ProviderCard({
           <Stat label="Last error" value={stats?.lastError ? `${stats.lastError} (${when(stats.lastErrorAt)})` : "none"} />
         </dl>
         {!stats && <p className="mt-2 text-xs text-foreground/40">Statistics need Redis, which isn&apos;t configured.</p>}
-        {provider === "tikhub" && (
-          <p className="mt-2 text-xs text-foreground/40">Prices: $0.001 per profile, $0.002 per stories / posts / highlights call.</p>
-        )}
         {provider === "rocketapi" && (
           <p className="mt-2 text-xs text-foreground/40">
             RocketAPI publishes no per-request price, so spend isn&apos;t estimated. Failed requests are not charged.

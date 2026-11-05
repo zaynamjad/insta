@@ -16,8 +16,7 @@ const LOG_MAX = 100;
 const ERROR_MAX_LEN = 160;
 
 export interface ProviderAttemptRecord {
-  /** An API provider, or "instaloader" (the keyless tier tried ahead of them). */
-  provider: ApiProviderId | "instaloader";
+  provider: ApiProviderId;
   operation: string;
   ok: boolean;
   /** True when this attempt was on the Fallback after the Primary failed. */

@@ -31,13 +31,10 @@ const ALL_OPERATIONS: StoryOperation[] = [
 /**
  * Which operations each provider genuinely supports. A provider that lacks
  * one is skipped for it rather than answered with a fake empty result:
- * Scrape Creators has no Stories endpoint, and the keyless Instaloader tier
- * can only do what Instagram serves without a login — profile metadata and
- * the first page of posts — so Stories, Highlights and single items by URL
- * go to the paid providers.
+ * Scrape Creators has no Stories endpoint (nor the combined
+ * profile-with-stories call), so those always go to HikerAPI or RocketAPI.
  */
 export const SUPPORTED_OPERATIONS: Record<RouteProviderId, ReadonlySet<StoryOperation>> = {
-  instaloader: new Set<StoryOperation>(["getBasicProfile", "getPosts"]),
   hikerapi: new Set<StoryOperation>(ALL_OPERATIONS),
   scrapecreators: new Set<StoryOperation>([
     "getBasicProfile",
@@ -46,14 +43,13 @@ export const SUPPORTED_OPERATIONS: Record<RouteProviderId, ReadonlySet<StoryOper
     "getHighlights",
     "getHighlightItems",
   ]),
-  tikhub: new Set<StoryOperation>(ALL_OPERATIONS),
   rocketapi: new Set<StoryOperation>(ALL_OPERATIONS),
 };
 
 /** The configuration a request started with; later dashboard changes don't affect it. */
 export interface RoutingSnapshot {
   settings: ApiProviderSettings;
-  /** Has credentials (or, for Instaloader, is switched on and correctly configured). */
+  /** Has at least one API key. */
   configured: Record<RouteProviderId, boolean>;
 }
 

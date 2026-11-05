@@ -1,5 +1,4 @@
-import { getProvider, ProviderError } from "./index";
-import type { StoryProvider } from "./provider";
+import { lazyProvider, ProviderError, type LazyProvider } from "./index";
 import { validateUsername } from "./validation";
 import { cachedLoad } from "./shared-cache";
 import { getHybridConfig } from "./hybrid-config";
@@ -20,8 +19,11 @@ import type { StoryLookupResult, StoryErrorCode, Story } from "@/types/story";
  *   2. Active Stories (short TTL) — fetched only for a public profile, and by
  *      user id, so the Stories call doesn't first re-buy a username lookup.
  *
- * A provider with no separate Stories source (the public-web fallback) keeps
- * the original one-shot `getProfile` path.
+ * The provider is built lazily — only when one of those pieces is a cache
+ * miss — so a fully cached lookup makes no Global Config read and no provider
+ * setup. A provider with no separate Stories source (the public-web fallback,
+ * used only when no API provider has a key) answers the profile through
+ * `getProfile`, and the Stories it returned there are used as-is.
  *
  * Always resolves (never throws): retrieval failures come back as
  * `{ status: "error" }` and are never cached.
@@ -33,8 +35,7 @@ export async function lookupStory(usernameInput: unknown): Promise<StoryLookupRe
   }
 
   try {
-    const provider = await getProvider();
-    return provider.getStories ? await lookupSplit(provider, normalized) : await lookupLegacy(provider, normalized);
+    return await lookupSplit(lazyProvider(), normalized);
   } catch (err) {
     if (err instanceof ProviderError) {
       console.error("[story-lookup] provider error:", err.code, err.message, err.detail);
@@ -49,7 +50,7 @@ export async function lookupStory(usernameInput: unknown): Promise<StoryLookupRe
   }
 }
 
-async function lookupSplit(provider: StoryProvider, username: string): Promise<StoryLookupResult> {
+async function lookupSplit(provider: LazyProvider, username: string): Promise<StoryLookupResult> {
   const { profile } = await loadProfileEntry(provider, username);
   if (!profile) return { status: "not_found", username };
   if (!profile.isPublic) return { status: "private", profile: publicProfile(profile, []) };
@@ -57,37 +58,17 @@ async function lookupSplit(provider: StoryProvider, username: string): Promise<S
   const stories = await cachedLoad<Story[]>({
     feature: "stories",
     key: `stories:v1:${username}`,
-    load: () => provider.getStories!(username, { userId: profile.userId }),
+    load: async () => {
+      const p = await provider();
+      // Without a separate Stories source, `getProfile` already returned whatever Stories it has.
+      return p.getStories ? p.getStories(username, { userId: profile.userId }) : profile.stories;
+    },
     ttlSeconds: (list) => boundTtlByMedia(getHybridConfig().ttl.storiesS, storyUrls(list)),
   });
 
   return stories.length === 0
     ? { status: "no_stories", profile: publicProfile(profile, []) }
     : { status: "ok", profile: publicProfile(profile, stories) };
-}
-
-async function lookupLegacy(provider: StoryProvider, username: string): Promise<StoryLookupResult> {
-  const { ttl } = getHybridConfig();
-  return cachedLoad<StoryLookupResult>({
-    feature: "story",
-    key: `story-lookup:v1:${username}`,
-    load: async () => {
-      const profile = await provider.getProfile(username);
-      if (!profile) return { status: "not_found", username };
-      if (!profile.isPublic) return { status: "private", profile: publicProfile(profile, []) };
-      return profile.stories.length === 0
-        ? { status: "no_stories", profile: publicProfile(profile, []) }
-        : { status: "ok", profile: publicProfile(profile, profile.stories) };
-    },
-    ttlSeconds: (result) =>
-      result.status === "not_found"
-        ? ttl.negativeS
-        : result.status === "private"
-          ? ttl.shortS
-          : result.status === "error"
-            ? 0
-            : boundTtlByMedia(ttl.storiesS, result.status === "ok" ? storyUrls(result.profile.stories) : []),
-  });
 }
 
 function errorMessageForCode(code: StoryErrorCode): string {

@@ -26,27 +26,22 @@ describe("moveItem", () => {
 });
 
 describe("describeRoles", () => {
+  // The three providers, as the admin list shows them.
   const rows = [
-    { id: "instaloader", enabled: true, ready: false }, // off in env
-    { id: "tikhub", enabled: true, ready: true },
+    { id: "rocketapi", enabled: true, ready: false }, // no key
     { id: "hikerapi", enabled: false, ready: true }, // switched off
     { id: "scrapecreators", enabled: true, ready: true },
-    { id: "rocketapi", enabled: true, ready: true },
   ];
 
   it("numbers only the providers that will really be tried, in order", () => {
-    expect(describeRoles(rows, 2)).toEqual([
-      { kind: "unavailable" },
-      { kind: "tried", position: 1 },
-      { kind: "disabled" },
-      { kind: "tried", position: 2 },
-      { kind: "standby" },
-    ]);
+    expect(describeRoles(rows, 2)).toEqual([{ kind: "unavailable" }, { kind: "disabled" }, { kind: "tried", position: 1 }]);
   });
 
-  it("depth 1 = only the Primary is tried; a larger depth brings the rest in", () => {
-    expect(describeRoles(rows, 1).filter((r) => r.kind === "tried")).toHaveLength(1);
-    expect(describeRoles(rows, 5).filter((r) => r.kind === "tried")).toHaveLength(3);
-    expect(describeRoles(rows, 5).some((r) => r.kind === "standby")).toBe(false);
+  it("depth 1 = only the Primary is tried; usable providers beyond the depth are on standby", () => {
+    const allReady = rows.map((r) => ({ ...r, enabled: true, ready: true }));
+    expect(describeRoles(allReady, 1)).toEqual([{ kind: "tried", position: 1 }, { kind: "standby" }, { kind: "standby" }]);
+    expect(describeRoles(allReady, 2).map((r) => r.kind)).toEqual(["tried", "tried", "standby"]);
+    expect(describeRoles(allReady, 3).filter((r) => r.kind === "tried")).toHaveLength(3);
+    expect(describeRoles(allReady, 3).some((r) => r.kind === "standby")).toBe(false);
   });
 });

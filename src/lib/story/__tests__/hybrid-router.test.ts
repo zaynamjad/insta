@@ -55,142 +55,162 @@ function cfg(...ids: RouteProviderId[]) {
   return Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, ids.includes(id)])) as Record<RouteProviderId, boolean>;
 }
 
+/**
+ * The default setup: Scrape Creators first (cheap profile/posts data), HikerAPI as the one fallback.
+ * `scKey: false` = Scrape Creators has no key, so HikerAPI serves everything alone.
+ */
 function setup(
-  parts: { instaloader?: StoryProvider; hiker?: StoryProvider; sc?: StoryProvider },
-  opts: { ready?: boolean; settings?: Partial<ApiProviderSettings> } = {},
+  parts: { hiker?: StoryProvider; sc?: StoryProvider },
+  opts: { scKey?: boolean; settings?: Partial<ApiProviderSettings> } = {},
 ) {
   const records: ProviderAttemptRecord[] = [];
   const hiker = parts.hiker ?? client();
   const sc = parts.sc ?? client();
-  const instaloader = parts.instaloader ?? client();
-  const ready = opts.ready ?? true;
-  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, instaloader, tikhub: client(), rocketapi: client() };
+  const rocket = client();
+  const scKey = opts.scKey ?? true;
+  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: rocket };
   const router = new RoutedStoryProvider(
     {
       settings: {
         ...DEFAULT_PROVIDER_SETTINGS,
-        order: ["instaloader", "hikerapi", "scrapecreators", "tikhub", "rocketapi"],
-        // Instaloader plus one paid call when it is on; a single paid call when it is off, so "one paid call" is easy to assert.
-        maxProviders: ready ? 2 : 1,
+        order: ["scrapecreators", "hikerapi", "rocketapi"],
+        // Scrape Creators plus one HikerAPI call when it has a key; a single HikerAPI call when not.
+        maxProviders: scKey ? 2 : 1,
         enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled },
         ...opts.settings,
       },
-      configured: cfg("hikerapi", "scrapecreators", ...(ready ? (["instaloader"] as const) : [])),
+      configured: cfg("hikerapi", ...(scKey ? (["scrapecreators"] as const) : [])),
     },
     clients,
     async (r) => {
       records.push(r);
     },
   );
-  return { router, records, hiker, sc, instaloader };
+  return { router, records, hiker, sc, rocket };
 }
 
 const timeout = () => new ProviderError("timed out", "UPSTREAM_TIMEOUT", undefined, true);
 const rateLimited = () => new ProviderError("429", "RATE_LIMITED", undefined, true);
 const blocked = () => new ProviderError("login wall", "UPSTREAM_ERROR", undefined, true);
 
-describe("Instaloader tier: success", () => {
-  it("serves profile metadata from Instaloader and never calls a paid provider", async () => {
-    const { router, hiker, sc, records } = setup({});
+describe("first tier: success", () => {
+  it("serves profile metadata from Scrape Creators and never calls HikerAPI", async () => {
+    const { router, hiker, records } = setup({});
     expect((await router.getBasicProfile("alice"))?.username).toBe("alice");
     expect(hiker.getBasicProfile).not.toHaveBeenCalled();
-    expect(sc.getBasicProfile).not.toHaveBeenCalled();
-    expect(records).toMatchObject([{ provider: "instaloader", ok: true, isFallback: false }]);
+    expect(records).toMatchObject([{ provider: "scrapecreators", ok: true, isFallback: false }]);
   });
 
-  it("serves posts/reels from Instaloader without a paid call", async () => {
+  it("serves posts/reels from Scrape Creators without a HikerAPI call", async () => {
     const { router, hiker } = setup({});
     await router.getPosts("alice");
     expect(hiker.getPosts).not.toHaveBeenCalled();
   });
 
   it("treats a confirmed 'no such profile' as the answer and does not buy a second opinion", async () => {
-    const { router, hiker } = setup({ instaloader: client({ getBasicProfile: vi.fn(async () => null) }) });
+    const { router, hiker } = setup({ sc: client({ getBasicProfile: vi.fn(async () => null) }) });
     expect(await router.getBasicProfile("ghost")).toBeNull();
     expect(hiker.getBasicProfile).not.toHaveBeenCalled();
   });
 });
 
-describe("Instaloader tier: failure → one eligible fallback", () => {
+describe("first tier: failure → one eligible fallback", () => {
   it.each([
     ["timeout", timeout],
     ["rate limit", rateLimited],
     ["login wall / blocked", blocked],
   ])("falls back to exactly one HikerAPI call on %s", async (_name, make) => {
-    const { router, hiker, sc, instaloader, records } = setup({ instaloader: failing(make) });
+    const { router, hiker, sc, rocket, records } = setup({ sc: failing(make) });
     expect((await router.getBasicProfile("alice"))?.username).toBe("alice");
-    expect(instaloader.getBasicProfile).toHaveBeenCalledTimes(1);
+    expect(sc.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(hiker.getBasicProfile).toHaveBeenCalledTimes(1);
-    expect(sc.getBasicProfile).not.toHaveBeenCalled();
+    expect(rocket.getBasicProfile).not.toHaveBeenCalled();
     expect(records).toMatchObject([
-      { provider: "instaloader", ok: false, isFallback: false },
-      { provider: "hikerapi", ok: true, isFallback: true, fallbackReason: expect.stringContaining("instaloader") },
+      { provider: "scrapecreators", ok: false, isFallback: false },
+      { provider: "hikerapi", ok: true, isFallback: true, fallbackReason: expect.stringContaining("scrapecreators") },
     ]);
   });
 
   it("does not fall back on invalid input, which no other provider can resolve", async () => {
     const bad = failing(() => new ProviderError("Invalid username.", "UPSTREAM_ERROR"));
-    const { router, hiker } = setup({ instaloader: bad });
+    const { router, hiker } = setup({ sc: bad });
     await expect(router.getBasicProfile("x")).rejects.toMatchObject({ retryable: false });
     expect(hiker.getBasicProfile).not.toHaveBeenCalled();
   });
 
-  it("is skipped entirely when Instaloader is disabled or misconfigured", async () => {
-    const { router, instaloader, hiker } = setup({}, { ready: false });
+  it("is skipped entirely when Scrape Creators has no key", async () => {
+    const { router, sc, hiker } = setup({}, { scKey: false });
     await router.getBasicProfile("alice");
-    expect(instaloader.getBasicProfile).not.toHaveBeenCalled();
+    expect(sc.getBasicProfile).not.toHaveBeenCalled();
     expect(hiker.getBasicProfile).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("features Instaloader cannot serve anonymously go straight to HikerAPI", () => {
-  it("Stories, Highlights, single post/highlight and the combined profile never touch Instaloader", async () => {
-    const { router, hiker, instaloader } = setup({});
+describe("operations Scrape Creators cannot serve go straight to the next provider", () => {
+  it("Stories and the combined profile never touch Scrape Creators", async () => {
+    const { router, hiker, sc } = setup({});
     await router.getStories("alice", { userId: "1" });
-    await router.getHighlights("alice", { userId: "1" });
-    await router.getHighlightItems("https://www.instagram.com/stories/highlights/1/");
-    await router.getPostByShortcode("ABC");
     await router.getProfile("alice");
 
-    for (const fn of Object.values(instaloader)) expect(fn).not.toHaveBeenCalled();
+    expect(sc.getStories).not.toHaveBeenCalled();
+    expect(sc.getProfile).not.toHaveBeenCalled();
     expect(hiker.getStories).toHaveBeenCalledWith("alice", { userId: "1" });
-    expect(hiker.getHighlights).toHaveBeenCalledTimes(1);
-    expect(hiker.getHighlightItems).toHaveBeenCalledTimes(1);
-    expect(hiker.getPostByShortcode).toHaveBeenCalledTimes(1);
     expect(hiker.getProfile).toHaveBeenCalledTimes(1);
   });
 
-  it("Stories are HikerAPI-only even when Scrape Creators is Primary", async () => {
-    const { router, hiker, sc } = setup({}, { settings: { order: ["scrapecreators", "hikerapi", "instaloader", "tikhub", "rocketapi"] } });
-    await router.getStories("alice");
-    expect(hiker.getStories).toHaveBeenCalledTimes(1);
-    expect(sc.getStories).not.toHaveBeenCalled();
+  it("Highlights and single post/highlight by URL are served by Scrape Creators when it is first", async () => {
+    const { router, hiker, sc } = setup({});
+    await router.getHighlights("alice", { userId: "1" });
+    await router.getHighlightItems("https://www.instagram.com/stories/highlights/1/");
+    await router.getPostByShortcode("ABC");
+    expect(sc.getHighlights).toHaveBeenCalledTimes(1);
+    expect(sc.getHighlightItems).toHaveBeenCalledTimes(1);
+    expect(sc.getPostByShortcode).toHaveBeenCalledTimes(1);
+    for (const fn of [hiker.getHighlights, hiker.getHighlightItems!, hiker.getPostByShortcode!]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+  });
+
+  it("Stories go to RocketAPI when it is ranked above HikerAPI", async () => {
+    const hiker = client();
+    const rocket = client();
+    const withRocket = new RoutedStoryProvider(
+      {
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["scrapecreators", "rocketapi", "hikerapi"], maxProviders: 3 },
+        configured: cfg("scrapecreators", "rocketapi", "hikerapi"),
+      },
+      { scrapecreators: client(), rocketapi: rocket, hikerapi: hiker },
+      async () => {},
+    );
+    await withRocket.getStories("alice");
+    expect(rocket.getStories).toHaveBeenCalledTimes(1);
+    expect(hiker.getStories).not.toHaveBeenCalled();
   });
 
   it("passes the user id hint through to the provider", async () => {
-    const { router, hiker } = setup({}, { ready: false });
+    const { router, hiker } = setup({}, { scKey: false });
     await router.getPosts("alice", { userId: "42" });
     expect(hiker.getPosts).toHaveBeenCalledWith("alice", { userId: "42" });
   });
 });
 
 describe("no retry storms", () => {
-  it("stops sending traffic to a failing Instaloader once its circuit opens", async () => {
-    const instaloader = failing(timeout);
-    const { router, hiker } = setup({ instaloader });
+  it("stops sending traffic to a failing first tier once its circuit opens", async () => {
+    const sc = failing(timeout);
+    const { router, hiker } = setup({ sc });
 
-    // Threshold is 3: the first three requests each try Instaloader once, then fall back to HikerAPI once.
+    // Threshold is 3: the first three requests each try Scrape Creators once, then fall back to HikerAPI once.
     for (let i = 0; i < 3; i++) await router.getBasicProfile(`user${i}`);
-    expect(instaloader.getBasicProfile).toHaveBeenCalledTimes(3);
-    expect(await isCircuitOpen("instaloader")).toBe(true);
+    expect(sc.getBasicProfile).toHaveBeenCalledTimes(3);
+    expect(await isCircuitOpen("scrapecreators")).toBe(true);
 
     for (let i = 3; i < 8; i++) await router.getBasicProfile(`user${i}`);
-    expect(instaloader.getBasicProfile).toHaveBeenCalledTimes(3); // no further attempts while open
-    expect(hiker.getBasicProfile).toHaveBeenCalledTimes(8); // each request still got exactly one paid call
+    expect(sc.getBasicProfile).toHaveBeenCalledTimes(3); // no further attempts while open
+    expect(hiker.getBasicProfile).toHaveBeenCalledTimes(8); // each request still got exactly one HikerAPI call
   });
 
   it("an isolated failure followed by success does not accumulate toward a trip", async () => {
-    const instaloader = client({
+    const sc = client({
       getBasicProfile: vi
         .fn()
         .mockRejectedValueOnce(timeout())
@@ -199,23 +219,23 @@ describe("no retry storms", () => {
         .mockRejectedValueOnce(timeout())
         .mockRejectedValueOnce(timeout()),
     });
-    const { router } = setup({ instaloader });
+    const { router } = setup({ sc });
     for (let i = 0; i < 5; i++) await router.getBasicProfile("a");
-    expect(await isCircuitOpen("instaloader")).toBe(false);
+    expect(await isCircuitOpen("scrapecreators")).toBe(false);
   });
 
   it("does not count our own call budget running out as a provider failure", async () => {
     const hiker = client({
       getBasicProfile: vi.fn(async () => { throw new CallBudgetError("HikerAPI", 4); }),
     });
-    const { router } = setup({ hiker }, { ready: false });
+    const { router } = setup({ hiker }, { scKey: false });
     for (let i = 0; i < 6; i++) await expect(router.getBasicProfile("a")).rejects.toBeInstanceOf(CallBudgetError);
     expect(await isCircuitOpen("hikerapi")).toBe(false);
   });
 
   it("fails fast with no provider call when every provider in the plan has an open circuit", async () => {
     const hiker = failing(timeout);
-    const { router } = setup({ hiker }, { ready: false });
+    const { router } = setup({ hiker }, { scKey: false });
     for (let i = 0; i < 3; i++) await expect(router.getBasicProfile("a")).rejects.toBeTruthy();
     expect(hiker.getBasicProfile).toHaveBeenCalledTimes(3);
 

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
-import { getAllApiKeys } from "@/lib/story/key-store";
+import { getStoredKeysFresh, keyValues } from "@/lib/story/key-store";
 import { isProviderId, PROVIDER_LABELS } from "@/lib/story/provider-settings";
 import { getKeyBalance } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance } from "@/lib/story/scrapecreators-balance";
-import { getTikHubBalance } from "@/lib/story/tikhub-balance";
 import { getRocketBalance } from "@/lib/story/rocketapi-balance";
 import { clearKeyMark } from "@/lib/story/key-health";
 import { recordCredits } from "@/lib/story/provider-stats";
@@ -27,7 +26,13 @@ export async function POST(req: NextRequest) {
   const provider = (await req.formData()).get("provider");
   if (!isProviderId(provider)) return redirectTo(req, { error: "Unknown provider." });
 
-  const keys = await getAllApiKeys(provider);
+  // Fresh read, so a key added a moment ago on another server is tested too.
+  let keys: string[];
+  try {
+    keys = keyValues(await getStoredKeysFresh(provider));
+  } catch (err) {
+    return redirectTo(req, { error: err instanceof Error ? err.message : "Could not read the key list." });
+  }
   if (keys.length === 0) {
     return redirectTo(req, { error: `${PROVIDER_LABELS[provider]}: no API key configured.` });
   }
@@ -40,14 +45,6 @@ export async function POST(req: NextRequest) {
       const r = await getKeyBalance(keys[i]);
       if (r.status === "ok") parts.push(`${tag} OK (${r.balance.requests.toLocaleString()} requests left)`);
       else {
-        failed = true;
-        parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
-      }
-    } else if (provider === "tikhub") {
-      const r = await getTikHubBalance(keys[i]);
-      if (r.status === "ok") {
-        parts.push(`${tag} OK ($${r.balanceUsd.toFixed(2)} balance + $${r.freeCreditUsd.toFixed(2)} free credit)`);
-      } else {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
       }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
-import { getStoredKeys, writeStoredKeys, type StoredApiKey } from "@/lib/story/key-store";
+import { getStoredKeysFresh, writeStoredKeys, type StoredApiKey } from "@/lib/story/key-store";
+import { propagationNotice } from "@/lib/story/provider-config";
 import { isProviderId } from "@/lib/story/provider-settings";
 
 export const runtime = "nodejs";
@@ -21,7 +22,8 @@ export async function POST(req: NextRequest) {
   if (!isProviderId(provider)) return redirectWithError(req, "Unknown provider.");
 
   try {
-    const current = await getStoredKeys(provider);
+    // Fresh, uncached read that throws on failure: editing a stale or failed read could drop or resurrect keys.
+    const current = await getStoredKeysFresh(provider);
 
     if (intent === "add") {
       const label = String(form.get("label") ?? "").trim();
@@ -58,7 +60,9 @@ export async function POST(req: NextRequest) {
     return redirectWithError(req, message);
   }
 
-  return NextResponse.redirect(new URL("/admin/api-management", req.url), 303);
+  const done = new URL("/admin/api-management", req.url);
+  done.searchParams.set("notice", `Keys saved. ${propagationNotice()}`);
+  return NextResponse.redirect(done, 303);
 }
 
 function redirectWithError(req: NextRequest, message: string) {

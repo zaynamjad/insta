@@ -5,7 +5,7 @@ import type { Post, PostMediaItem } from "@/types/post";
 import type { HighlightMeta } from "@/types/highlight";
 
 /**
- * Turns the raw Instagram payloads that pass-through data vendors (TikHub,
+ * Turns the raw Instagram payloads that pass-through data vendors (such as
  * RocketAPI) return into the app's own types. Those vendors proxy Instagram's
  * own JSON rather than a schema of their own, and Instagram serves it in two
  * dialects — the mobile-app shape (`video_versions`, `image_versions2`,

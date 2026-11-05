@@ -1,6 +1,6 @@
 import "server-only";
 import { getRedisClient } from "@/lib/redis";
-import { getStoredKeys, writeStoredKeys } from "./key-store";
+import { getStoredKeysFresh, writeStoredKeys } from "./key-store";
 import { getRocketBalance } from "./rocketapi-balance";
 import { markKeyUnavailable } from "./key-health";
 
@@ -73,7 +73,8 @@ export async function retireExhaustedKey(provider: RetirableProvider, key: strin
   }
 
   try {
-    const stored = await getStoredKeys(provider);
+    // Fresh, uncached read: writing back a stale list could resurrect a key the admin just removed.
+    const stored = await getStoredKeysFresh(provider);
     const entry = stored.find((k) => k.key === key);
     if (!entry) return "already_gone";
 

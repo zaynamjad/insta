@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { lookupStory } from "@/lib/story/lookup";
 import { validateUsername } from "@/lib/story/validation";
@@ -25,13 +26,19 @@ type Props = PageProps<"/[locale]/profile/[username]">;
  */
 const NOINDEX_PROFILE_PAGES = true;
 
+/**
+ * `generateMetadata` and the page both need the lookup; React's `cache` runs it
+ * once per request instead of twice (halving the work for every profile view).
+ */
+const lookupProfile = cache((username: string) => lookupStory(username));
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, username } = await params;
   const ogLocale = getOgLocale(locale);
   const { valid, normalized } = validateUsername(username);
   if (!valid) return buildMetadata({ title: "Profile", description: "", path: `/profile/${username}/`, noindex: true, ogLocale });
 
-  const result = await lookupStory(normalized);
+  const result = await lookupProfile(normalized);
   const path = `/profile/${normalized}/`;
 
   if (result.status === "not_found") {
@@ -70,7 +77,7 @@ export default async function ProfilePage({ params }: Props) {
   const { valid, normalized } = validateUsername(username);
   if (!valid) notFound();
 
-  const result = await lookupStory(normalized);
+  const result = await lookupProfile(normalized);
 
   if (result.status === "not_found") notFound();
 

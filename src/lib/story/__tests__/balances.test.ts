@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getTikHubBalance } from "../tikhub-balance";
 import { getRocketBalance, summarizeRocketUsage } from "../rocketapi-balance";
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -12,37 +11,6 @@ afterEach(() => vi.unstubAllGlobals());
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const headers = (h: Record<string, string>) => new Headers(h);
-
-describe("TikHub credits left", () => {
-  it("reads balance and free credit (USD) from get_user_info with the Bearer token", async () => {
-    fetchMock.mockResolvedValueOnce(json({ code: 200, user_data: { balance: 4.87, free_credit: 0.05, email: "x@y.z" } }));
-    expect(await getTikHubBalance("tok")).toEqual({ status: "ok", balanceUsd: 4.87, freeCreditUsd: 0.05 });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.tikhub.io/api/v1/tikhub/user/get_user_info");
-    expect(init.headers.authorization).toBe("Bearer tok");
-  });
-
-  it("distinguishes a rejected token (401) from a token lacking the scope (403) and other failures", async () => {
-    fetchMock.mockResolvedValueOnce(new Response("", { status: 401 }));
-    expect(await getTikHubBalance("bad")).toEqual({ status: "invalid" });
-    fetchMock.mockResolvedValueOnce(new Response("", { status: 403 }));
-    expect(await getTikHubBalance("noscope")).toMatchObject({ status: "error", message: expect.stringContaining("scope") });
-    fetchMock.mockResolvedValueOnce(new Response("", { status: 500 }));
-    expect(await getTikHubBalance("t")).toEqual({ status: "error", message: "HTTP 500" });
-  });
-
-  it("an unexpected body is an error, never a made-up balance", async () => {
-    fetchMock.mockResolvedValueOnce(json({ code: 200 }));
-    expect(await getTikHubBalance("t")).toMatchObject({ status: "error" });
-  });
-
-  it("reports timeouts and network failures without throwing", async () => {
-    fetchMock.mockRejectedValueOnce(Object.assign(new Error("a"), { name: "AbortError" }));
-    expect(await getTikHubBalance("t")).toEqual({ status: "error", message: "Timed out." });
-    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
-    expect(await getTikHubBalance("t")).toEqual({ status: "error", message: "Failed to reach TikHub." });
-  });
-});
 
 describe("RocketAPI credits left", () => {
   it("GETs /usage with the Token header", async () => {

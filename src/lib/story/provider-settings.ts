@@ -1,19 +1,21 @@
-import { get as getConfigValue } from "@vercel/global-config";
 import { writeGlobalConfigItem } from "@/lib/global-config-write";
 import type { ApiProviderId } from "./key-store";
+import { CONFIG_ITEMS, getConfigItems } from "./provider-config";
 
 /**
- * Every data source the backend can use, in one ranked fallback chain:
- * the keyless Instaloader tier plus the four paid providers.
+ * Every data source the backend can use, in one ranked fallback chain. All of
+ * them are keyed API providers; the alias is kept so the router and the admin
+ * dashboard keep their existing names.
  */
-export type RouteProviderId = ApiProviderId | "instaloader";
+export type RouteProviderId = ApiProviderId;
 
 /**
  * The admin-chosen routing: the providers in priority order (1st = Primary,
- * 2nd = Secondary, 3rd, …), how many of them one lookup may try, and
+ * 2nd = Secondary, 3rd), how many of them one lookup may try, and
  * per-provider on/off switches. Persisted in the same Global Config store
- * as the API keys (item `apiProviderSettings`) and re-read on every request,
- * so a dashboard change applies to the next request with no deploy or
+ * as the API keys (item `apiProviderSettings`) and read through the shared
+ * config snapshot (`provider-config`), so a dashboard change applies within
+ * one cache TTL (at once on the instance that saved it) with no deploy or
  * restart.
  *
  * For each lookup the router walks `order`, skipping providers that are
@@ -28,45 +30,37 @@ export interface ApiProviderSettings {
 }
 
 /** Providers that need an API key (stored in the admin panel). */
-export const PROVIDER_IDS: readonly ApiProviderId[] = ["hikerapi", "scrapecreators", "tikhub", "rocketapi"];
+export const PROVIDER_IDS: readonly ApiProviderId[] = ["hikerapi", "scrapecreators", "rocketapi"];
 
 /** Every provider in the default priority order. */
-export const ROUTE_PROVIDER_IDS: readonly RouteProviderId[] = [
-  "instaloader",
-  "scrapecreators",
-  "hikerapi",
-  "tikhub",
-  "rocketapi",
-];
+export const ROUTE_PROVIDER_IDS: readonly RouteProviderId[] = ["scrapecreators", "hikerapi", "rocketapi"];
 
 export const PROVIDER_LABELS: Record<RouteProviderId, string> = {
-  instaloader: "Instaloader",
   hikerapi: "HikerAPI",
   scrapecreators: "Scrape Creators",
-  tikhub: "TikHub",
   rocketapi: "RocketAPI",
 };
 
+/** Also used for log entries recorded before a provider was removed, which keep their raw id. */
 export function providerLabel(id: string): string {
   return PROVIDER_LABELS[id as RouteProviderId] ?? id;
 }
 
-export const RANK_LABELS = ["1st (Primary)", "2nd (Secondary)", "3rd", "4th", "5th"] as const;
+export const RANK_LABELS = ["1st (Primary)", "2nd (Secondary)", "3rd"] as const;
 
 /**
- * Same behavior as before the multi-provider chain: Instaloader first when
- * it is switched on (it is off unless INSTALOADER_ENABLED=true), then Scrape
- * Creators → HikerAPI, with the two newer providers behind them. A provider
- * with no key is skipped, so adding a key is what brings it into the chain.
- * Stories always skip Scrape Creators, which has no Stories endpoint.
+ * Scrape Creators → HikerAPI → RocketAPI, with every provider allowed to be
+ * tried. A provider with no key is skipped, so adding a key is what brings it
+ * into the chain. Stories always skip Scrape Creators, which has no Stories
+ * endpoint.
  */
 export const DEFAULT_PROVIDER_SETTINGS: ApiProviderSettings = {
   order: [...ROUTE_PROVIDER_IDS],
   maxProviders: 3,
-  enabled: { instaloader: true, hikerapi: true, scrapecreators: true, tikhub: true, rocketapi: true },
+  enabled: { hikerapi: true, scrapecreators: true, rocketapi: true },
 };
 
-const STORE_KEY = "apiProviderSettings";
+const STORE_KEY = CONFIG_ITEMS.settings;
 
 export function isProviderId(value: unknown): value is ApiProviderId {
   return PROVIDER_IDS.includes(value as ApiProviderId);
@@ -76,7 +70,11 @@ export function isRouteProviderId(value: unknown): value is RouteProviderId {
   return ROUTE_PROVIDER_IDS.includes(value as RouteProviderId);
 }
 
-/** Valid, de-duplicated ids first (in the given order), then any missing ones in default order. */
+/**
+ * Valid, de-duplicated ids first (in the given order), then any missing ones
+ * in default order. Ids of removed providers (`tikhub`, `instaloader`) that
+ * older saved settings still contain are dropped here.
+ */
 function completeOrder(raw: unknown[]): RouteProviderId[] {
   const order: RouteProviderId[] = [];
   for (const id of raw) if (isRouteProviderId(id) && !order.includes(id)) order.push(id);
@@ -85,10 +83,13 @@ function completeOrder(raw: unknown[]): RouteProviderId[] {
 }
 
 /**
- * Coerces whatever is stored into complete, valid settings. Settings saved
- * before the ranked chain existed (`primary` + `fallbackEnabled`) are
- * converted so nothing changes until the admin saves again: Primary first,
- * the other original provider second, and failover on/off as 2 / 1 providers.
+ * Coerces whatever is stored into complete, valid settings. Entries for
+ * removed providers are ignored and a depth above the number of providers is
+ * capped, so settings saved while TikHub/Instaloader existed keep working
+ * unchanged until the admin saves again. Settings saved before the ranked
+ * chain existed (`primary` + `fallbackEnabled`) are converted the same way:
+ * Primary first, the other original provider second, and failover on/off as
+ * 2 / 1 providers.
  */
 export function parseProviderSettings(value: unknown): ApiProviderSettings {
   const d = DEFAULT_PROVIDER_SETTINGS;
@@ -98,7 +99,7 @@ export function parseProviderSettings(value: unknown): ApiProviderSettings {
     maxProviders?: unknown;
     primary?: unknown;
     fallbackEnabled?: unknown;
-    enabled?: Partial<Record<RouteProviderId, unknown>>;
+    enabled?: Partial<Record<string, unknown>>;
   };
 
   let order: RouteProviderId[];
@@ -106,7 +107,7 @@ export function parseProviderSettings(value: unknown): ApiProviderSettings {
     order = completeOrder(v.order);
   } else if (v.primary === "hikerapi" || v.primary === "scrapecreators") {
     const other = v.primary === "hikerapi" ? "scrapecreators" : "hikerapi";
-    order = completeOrder(["instaloader", v.primary, other]);
+    order = completeOrder([v.primary, other]);
   } else {
     order = [...d.order];
   }
@@ -125,14 +126,14 @@ export function parseProviderSettings(value: unknown): ApiProviderSettings {
   return { order, maxProviders, enabled };
 }
 
-/** Never throws — a Global Config outage degrades to the default order. */
+/** Settings taken from an already-loaded set of config items. */
+export function providerSettingsFrom(items: Readonly<Record<string, unknown>>): ApiProviderSettings {
+  return parseProviderSettings(items[STORE_KEY]);
+}
+
+/** Never throws — a Global Config outage degrades to the last good snapshot, or the default order. */
 export async function getProviderSettings(): Promise<ApiProviderSettings> {
-  try {
-    return parseProviderSettings(await getConfigValue<unknown>(STORE_KEY));
-  } catch (err) {
-    console.error("[provider-settings] Global Config read failed:", err);
-    return parseProviderSettings(null);
-  }
+  return providerSettingsFrom(await getConfigItems());
 }
 
 export async function writeProviderSettings(settings: ApiProviderSettings): Promise<void> {
@@ -141,9 +142,8 @@ export async function writeProviderSettings(settings: ApiProviderSettings): Prom
 
 /**
  * Returns a human-readable problem with `settings`, or null if they're
- * acceptable. At least one enabled provider with an API key is required:
- * Instaloader alone only covers profile and posts, so without a keyed
- * provider Stories and Highlights could never be served.
+ * acceptable. At least one enabled provider with an API key is required, or
+ * no lookup could be served at all.
  */
 export function validateProviderSettings(
   settings: ApiProviderSettings,
@@ -151,7 +151,7 @@ export function validateProviderSettings(
 ): string | null {
   const hasKeyedProvider = PROVIDER_IDS.some((id) => settings.enabled[id] && configured[id]);
   if (!hasKeyedProvider) {
-    return "Enable at least one provider that has an API key — Stories and Highlights need one.";
+    return "Enable at least one provider that has an API key.";
   }
   return null;
 }

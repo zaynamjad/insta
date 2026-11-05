@@ -18,7 +18,7 @@ export interface OrderRowState {
   id: string;
   /** Switched on in the admin. */
   enabled: boolean;
-  /** Can actually serve requests right now: has an API key (or, for Instaloader, is switched on and configured). */
+  /** Can actually serve requests right now: has at least one API key. */
   ready: boolean;
 }
 

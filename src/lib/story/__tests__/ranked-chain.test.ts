@@ -55,14 +55,12 @@ function chain(
   order: RouteProviderId[],
   maxProviders: number,
   clients: Partial<Record<RouteProviderId, StoryProvider>>,
-  configured: RouteProviderId[] = ["hikerapi", "scrapecreators", "tikhub", "rocketapi"],
+  configured: RouteProviderId[] = ["hikerapi", "scrapecreators", "rocketapi"],
 ) {
   const records: ProviderAttemptRecord[] = [];
   const all: RouteClients = {
-    instaloader: ok(),
     hikerapi: ok(),
     scrapecreators: ok(),
-    tikhub: ok(),
     rocketapi: ok(),
     ...clients,
   };
@@ -79,111 +77,109 @@ function chain(
   return { router, records, all };
 }
 
-const ORDER: RouteProviderId[] = ["tikhub", "rocketapi", "hikerapi", "scrapecreators", "instaloader"];
+const ORDER: RouteProviderId[] = ["rocketapi", "hikerapi", "scrapecreators"];
 
-describe("ranked fallback chain (1st → 2nd → 3rd → 4th)", () => {
+describe("ranked fallback chain (1st → 2nd → 3rd)", () => {
   it("serves from the 1st provider and touches no other", async () => {
-    const { router, all } = chain(ORDER, 4, {});
+    const { router, all } = chain(ORDER, 3, {});
     await router.getBasicProfile("alice");
-    expect(all.tikhub.getBasicProfile).toHaveBeenCalledTimes(1);
-    for (const id of ["rocketapi", "hikerapi", "scrapecreators"] as const) {
+    expect(all.rocketapi.getBasicProfile).toHaveBeenCalledTimes(1);
+    for (const id of ["hikerapi", "scrapecreators"] as const) {
       expect(all[id].getBasicProfile).not.toHaveBeenCalled();
     }
   });
 
   it("walks 1st → 2nd → 3rd on consecutive retryable failures and each is called exactly once", async () => {
-    const { router, records, all } = chain(ORDER, 4, { tikhub: failing(timeout), rocketapi: failing(rateLimited) });
+    const { router, records, all } = chain(ORDER, 3, { rocketapi: failing(timeout), hikerapi: failing(rateLimited) });
     expect((await router.getBasicProfile("alice"))?.username).toBe("alice");
-    expect(all.tikhub.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(all.rocketapi.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(all.hikerapi.getBasicProfile).toHaveBeenCalledTimes(1);
-    expect(all.scrapecreators.getBasicProfile).not.toHaveBeenCalled();
+    expect(all.scrapecreators.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(records.map((r) => [r.provider, r.ok, r.isFallback])).toEqual([
-      ["tikhub", false, false],
-      ["rocketapi", false, true],
-      ["hikerapi", true, true],
+      ["rocketapi", false, false],
+      ["hikerapi", false, true],
+      ["scrapecreators", true, true],
     ]);
-    expect(records[2].fallbackReason).toContain("rocketapi");
+    expect(records[2].fallbackReason).toContain("hikerapi");
   });
 
   it("stops at maxProviders: with 2 allowed, the 3rd provider is never called", async () => {
-    const { router, all } = chain(ORDER, 2, { tikhub: failing(server5xx), rocketapi: failing(timeout) });
+    const { router, all } = chain(ORDER, 2, { rocketapi: failing(server5xx), hikerapi: failing(timeout) });
     await expect(router.getBasicProfile("alice")).rejects.toMatchObject({ code: "UPSTREAM_TIMEOUT" });
-    expect(all.hikerapi.getBasicProfile).not.toHaveBeenCalled();
+    expect(all.scrapecreators.getBasicProfile).not.toHaveBeenCalled();
   });
 
   it("maxProviders 1 = no failover at all", async () => {
-    const { router, all } = chain(ORDER, 1, { tikhub: failing(timeout) });
+    const { router, all } = chain(ORDER, 1, { rocketapi: failing(timeout) });
     await expect(router.getBasicProfile("alice")).rejects.toThrow();
-    expect(all.rocketapi.getBasicProfile).not.toHaveBeenCalled();
+    expect(all.hikerapi.getBasicProfile).not.toHaveBeenCalled();
   });
 
   it("when every allowed provider fails, throws the last error after trying each once", async () => {
-    const { router, all } = chain(ORDER, 4, {
-      tikhub: failing(timeout),
+    const { router, all } = chain(ORDER, 3, {
       rocketapi: failing(rateLimited),
       hikerapi: failing(server5xx),
       scrapecreators: failing(timeout),
     });
     await expect(router.getPosts("alice")).rejects.toMatchObject({ code: "UPSTREAM_TIMEOUT" });
-    for (const id of ["tikhub", "rocketapi", "hikerapi", "scrapecreators"] as const) {
+    for (const id of ORDER) {
       expect(all[id].getPosts).toHaveBeenCalledTimes(1);
     }
   });
 
   it("changing the order changes who is Primary, with the same clients", async () => {
-    const a = chain(["hikerapi", "tikhub", "rocketapi", "scrapecreators", "instaloader"], 2, {});
+    const a = chain(["hikerapi", "rocketapi", "scrapecreators"], 2, {});
     await a.router.getHighlights("alice");
     expect(a.all.hikerapi.getHighlights).toHaveBeenCalledTimes(1);
-    expect(a.all.tikhub.getHighlights).not.toHaveBeenCalled();
+    expect(a.all.rocketapi.getHighlights).not.toHaveBeenCalled();
 
-    const b = chain(["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], 2, {});
+    const b = chain(["rocketapi", "hikerapi", "scrapecreators"], 2, {});
     await b.router.getHighlights("alice");
     expect(b.all.rocketapi.getHighlights).toHaveBeenCalledTimes(1);
     expect(b.all.hikerapi.getHighlights).not.toHaveBeenCalled();
   });
 
   it("does not fall through on a definitive answer ('not found') or invalid input", async () => {
-    const notFound = chain(ORDER, 4, { tikhub: { ...ok(), getBasicProfile: vi.fn(async () => null) } });
+    const notFound = chain(ORDER, 3, { rocketapi: { ...ok(), getBasicProfile: vi.fn(async () => null) } });
     await expect(notFound.router.getBasicProfile("ghost")).resolves.toBeNull();
-    expect(notFound.all.rocketapi.getBasicProfile).not.toHaveBeenCalled();
+    expect(notFound.all.hikerapi.getBasicProfile).not.toHaveBeenCalled();
 
-    const invalid = chain(ORDER, 4, { tikhub: failing(() => new ProviderError("Invalid username.", "UPSTREAM_ERROR")) });
+    const invalid = chain(ORDER, 3, { rocketapi: failing(() => new ProviderError("Invalid username.", "UPSTREAM_ERROR")) });
     await expect(invalid.router.getBasicProfile("x")).rejects.toMatchObject({ retryable: false });
-    expect(invalid.all.rocketapi.getBasicProfile).not.toHaveBeenCalled();
+    expect(invalid.all.hikerapi.getBasicProfile).not.toHaveBeenCalled();
   });
 
   it("skips providers without a key or switched off, keeping the rest in rank order", async () => {
     const { router, all } = chain(ORDER, 3, { hikerapi: failing(timeout) }, ["hikerapi", "scrapecreators"]);
-    // tikhub/rocketapi have no key: the chain is hikerapi → scrapecreators.
+    // RocketAPI has no key: the chain is hikerapi → scrapecreators.
     await router.getBasicProfile("alice");
-    expect(all.tikhub.getBasicProfile).not.toHaveBeenCalled();
     expect(all.rocketapi.getBasicProfile).not.toHaveBeenCalled();
+    expect(all.hikerapi.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(all.scrapecreators.getBasicProfile).toHaveBeenCalledTimes(1);
   });
 
   it("Stories skip providers without a Stories endpoint (Scrape Creators) and go to the next ranked one", async () => {
-    const { router, all } = chain(["scrapecreators", "tikhub", "hikerapi", "rocketapi", "instaloader"], 2, {});
+    const { router, all } = chain(["scrapecreators", "rocketapi", "hikerapi"], 2, {});
     await router.getStories("alice", { userId: "1" });
     expect(all.scrapecreators.getStories).not.toHaveBeenCalled();
-    expect(all.tikhub.getStories).toHaveBeenCalledWith("alice", { userId: "1" });
+    expect(all.rocketapi.getStories).toHaveBeenCalledWith("alice", { userId: "1" });
   });
 
   it("a failing provider's circuit opens, and later lookups go straight to the next in rank", async () => {
-    const tik = failing(timeout);
-    const { router, all } = chain(ORDER, 2, { tikhub: tik });
+    const rocket = failing(timeout);
+    const { router, all } = chain(ORDER, 2, { rocketapi: rocket });
     for (let i = 0; i < 3; i++) await router.getBasicProfile(`user${i}`);
-    expect(await isCircuitOpen("tikhub")).toBe(true);
+    expect(await isCircuitOpen("rocketapi")).toBe(true);
     for (let i = 3; i < 7; i++) await router.getBasicProfile(`user${i}`);
-    expect(tik.getBasicProfile).toHaveBeenCalledTimes(3); // no further traffic while the circuit is open
-    expect(all.rocketapi.getBasicProfile).toHaveBeenCalledTimes(7); // each lookup still got exactly one answer
+    expect(rocket.getBasicProfile).toHaveBeenCalledTimes(3); // no further traffic while the circuit is open
+    expect(all.hikerapi.getBasicProfile).toHaveBeenCalledTimes(7); // each lookup still got exactly one answer
   });
 
   it("a failure in one lookup never leaks into another provider's circuit", async () => {
-    const { router } = chain(ORDER, 4, { tikhub: failing(timeout) });
+    const { router } = chain(ORDER, 3, { rocketapi: failing(timeout) });
     for (let i = 0; i < 3; i++) await router.getBasicProfile(`u${i}`);
-    expect(await isCircuitOpen("tikhub")).toBe(true);
-    expect(await isCircuitOpen("rocketapi")).toBe(false);
+    expect(await isCircuitOpen("rocketapi")).toBe(true);
     expect(await isCircuitOpen("hikerapi")).toBe(false);
+    expect(await isCircuitOpen("scrapecreators")).toBe(false);
   });
 });

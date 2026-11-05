@@ -189,7 +189,9 @@ describe("RocketApiStoryProvider failures", () => {
     fetchMock.mockResolvedValueOnce(done(profileBody()));
     await new RocketApiStoryProvider().getBasicProfile("alice");
     const usage = (await getMonthlyUsage())?.paid.find((p) => p.provider === "rocketapi");
-    expect(usage).toMatchObject({ callsTotal: 1, estimatedUsd: null });
+    expect(usage).toMatchObject({ callsTotal: 1 });
+    expect(usage).not.toHaveProperty("estimatedUsd"); // spend is never estimated for RocketAPI
+    expect(usage?.perEndpoint.every((e) => !("usd" in e))).toBe(true);
     expect(JSON.stringify(usage)).not.toContain("alice");
   });
 });

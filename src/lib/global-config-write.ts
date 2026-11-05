@@ -7,6 +7,8 @@
  * REST API with `VERCEL_API_TOKEN` instead.
  */
 
+import { applyConfigWrite } from "@/lib/story/provider-config";
+
 /** Not secret — a Global Config/Vercel resource id, not a credential. */
 const EDGE_CONFIG_ID = "ecfg_j1zztto7tbn1hvnlbsmas3qqrzhc";
 const VERCEL_TEAM_ID = "team_0gVH2bECHS5S1kug76oJG0PM";
@@ -33,4 +35,7 @@ export async function writeGlobalConfigItem(key: string, value: unknown): Promis
     const text = await res.text().catch(() => "");
     throw new Error(`Failed to update Global Config key "${key}" (${res.status}): ${text.slice(0, 300)}`);
   }
+
+  // This instance uses the new value at once instead of waiting for its cached snapshot to expire.
+  applyConfigWrite(key, value);
 }

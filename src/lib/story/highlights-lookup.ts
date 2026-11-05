@@ -20,19 +20,15 @@ export async function lookupHighlights(usernameInput: unknown): Promise<Highligh
   }
 
   try {
-    const provider = await getProvider();
-    if (!provider.getHighlights) {
-      return {
-        status: "error",
-        code: "NOT_SUPPORTED",
-        message: "Highlight retrieval isn't available right now.",
-      };
-    }
-
+    // The provider (and its config read) is only built on a cache miss.
     return await cachedLoad<HighlightsLookupResult>({
       feature: "highlights",
       key: `highlights:v1:${normalized}`,
       load: async () => {
+        const provider = await getProvider();
+        if (!provider.getHighlights) {
+          return { status: "error", code: "NOT_SUPPORTED", message: "Highlight retrieval isn't available right now." };
+        }
         const { profile } = await loadProfileEntry(provider, normalized);
         if (!profile) return { status: "not_found", username: normalized };
         if (!profile.isPublic) return { status: "private", username: normalized };

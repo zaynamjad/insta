@@ -6,19 +6,15 @@ import type { PostLookupResult, PostsErrorCode } from "@/types/post";
 
 export async function lookupPostByShortcode(shortcode: string): Promise<PostLookupResult> {
   try {
-    const provider = await getProvider();
-    if (!provider.getPostByShortcode) {
-      return {
-        status: "error",
-        code: "NOT_SUPPORTED",
-        message: "Post lookup by URL isn't available right now.",
-      };
-    }
-
+    // The provider (and its config read) is only built on a cache miss.
     return await cachedLoad<PostLookupResult>({
       feature: "media",
       key: `post-lookup:v1:${shortcode}`,
       load: async () => {
+        const provider = await getProvider();
+        if (!provider.getPostByShortcode) {
+          return { status: "error", code: "NOT_SUPPORTED", message: "Post lookup by URL isn't available right now." };
+        }
         const post = await provider.getPostByShortcode!(shortcode);
         return post ? { status: "ok", post } : { status: "not_found" };
       },

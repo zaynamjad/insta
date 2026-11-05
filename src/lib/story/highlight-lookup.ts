@@ -7,19 +7,15 @@ import type { HighlightItemsLookupResult, HighlightsErrorCode } from "@/types/hi
 /** A single highlight's story items, by its public Instagram URL — used both for a clicked tray item and a pasted highlight link. */
 export async function lookupHighlightItems(highlightUrl: string): Promise<HighlightItemsLookupResult> {
   try {
-    const provider = await getProvider();
-    if (!provider.getHighlightItems) {
-      return {
-        status: "error",
-        code: "NOT_SUPPORTED",
-        message: "Highlight lookup by URL isn't available right now.",
-      };
-    }
-
+    // The provider (and its config read) is only built on a cache miss.
     return await cachedLoad<HighlightItemsLookupResult>({
       feature: "media",
       key: `highlight-lookup:v1:${highlightUrl}`,
       load: async () => {
+        const provider = await getProvider();
+        if (!provider.getHighlightItems) {
+          return { status: "error", code: "NOT_SUPPORTED", message: "Highlight lookup by URL isn't available right now." };
+        }
         const detail = await provider.getHighlightItems!(highlightUrl);
         return detail
           ? { status: "ok", title: detail.title, coverImageUrl: detail.coverImageUrl, items: detail.items }

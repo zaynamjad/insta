@@ -7,7 +7,7 @@ export interface ProviderRow {
   id: string;
   label: string;
   enabled: boolean;
-  /** Has an API key (or, for Instaloader, is switched on and configured). */
+  /** Has at least one API key. */
   ready: boolean;
   /** Short status such as "No key", "Off", "Active". */
   status: string;

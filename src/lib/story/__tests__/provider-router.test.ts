@@ -48,8 +48,8 @@ function client(over: Partial<StoryProvider> = {}): StoryProvider {
 const cfg = (...ids: RouteProviderId[]) =>
   Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, ids.includes(id)])) as Record<RouteProviderId, boolean>;
 
-const hikerFirst: RouteProviderId[] = ["hikerapi", "scrapecreators", "instaloader", "tikhub", "rocketapi"];
-const scFirst: RouteProviderId[] = ["scrapecreators", "hikerapi", "instaloader", "tikhub", "rocketapi"];
+const hikerFirst: RouteProviderId[] = ["hikerapi", "scrapecreators", "rocketapi"];
+const scFirst: RouteProviderId[] = ["scrapecreators", "hikerapi", "rocketapi"];
 
 function setup(
   hiker: StoryProvider,
@@ -58,7 +58,7 @@ function setup(
   configured = cfg("hikerapi", "scrapecreators"),
 ) {
   const records: ProviderAttemptRecord[] = [];
-  const clients: RouteClients = { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() };
+  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client() };
   const router = new RoutedStoryProvider(
     {
       settings: { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled }, ...over },
@@ -187,7 +187,7 @@ describe("RoutedStoryProvider — default (Scrape Creators for data, HikerAPI fo
   const route = (hiker: StoryProvider, sc: StoryProvider) =>
     new RoutedStoryProvider(
       { settings: DEFAULT_PROVIDER_SETTINGS, configured: cfg("hikerapi", "scrapecreators") },
-      { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() },
+      { hikerapi: hiker, scrapecreators: sc, rocketapi: client() },
       async () => {},
     );
 
@@ -233,7 +233,7 @@ describe("RoutedStoryProvider — concurrency and consistency", () => {
   it("keeps the configuration it was created with, even if settings change afterwards", async () => {
     const hiker = client();
     const sc = client();
-    const clients: RouteClients = { instaloader: client(), hikerapi: hiker, scrapecreators: sc, tikhub: client(), rocketapi: client() };
+    const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client() };
     const base: ApiProviderSettings = { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } };
     const router = new RoutedStoryProvider({ settings: base, configured: cfg("hikerapi", "scrapecreators") }, clients, async () => {});
     const fresh = new RoutedStoryProvider(

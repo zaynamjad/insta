@@ -148,10 +148,10 @@ describe("when every RocketAPI key is out of credits", () => {
       getProfile: vi.fn(),
       getStories: vi.fn(async () => []),
     };
-    const clients = { instaloader: {}, scrapecreators: {}, tikhub: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
+    const clients = { scrapecreators: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
     const router = new RoutedStoryProvider(
       {
-        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "scrapecreators"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
         configured: Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, id === "rocketapi" || id === "hikerapi"])) as Record<RouteProviderId, boolean>,
       },
       clients,
@@ -165,10 +165,10 @@ describe("when every RocketAPI key is out of credits", () => {
   it("…but while any RocketAPI key still has credits the fallback is never touched", async () => {
     fetchMock.mockResolvedValueOnce(http(402)).mockResolvedValueOnce(stories());
     const fallback: StoryProvider = { getProfile: vi.fn(), getStories: vi.fn(async () => []) };
-    const clients = { instaloader: {}, scrapecreators: {}, tikhub: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
+    const clients = { scrapecreators: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
     const router = new RoutedStoryProvider(
       {
-        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "scrapecreators"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
         configured: Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, id === "rocketapi" || id === "hikerapi"])) as Record<RouteProviderId, boolean>,
       },
       clients,
@@ -317,10 +317,10 @@ describe("RocketAPI reports key problems as HTTP 200 + {status:'error'} - whatev
   it("through the router: key 1 fails with an unfamiliar message, key 2 answers, the fallback provider is never called", async () => {
     fetchMock.mockResolvedValueOnce(err("No way to process this")).mockResolvedValueOnce(stories());
     const fallback: StoryProvider = { getProfile: vi.fn(), getStories: vi.fn(async () => []) };
-    const clients = { instaloader: {}, scrapecreators: {}, tikhub: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
+    const clients = { scrapecreators: {}, rocketapi: new RocketApiStoryProvider(), hikerapi: fallback } as unknown as RouteClients;
     const router = new RoutedStoryProvider(
       {
-        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "tikhub", "scrapecreators", "instaloader"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
+        settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["rocketapi", "hikerapi", "scrapecreators"], maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } },
         configured: Object.fromEntries(ROUTE_PROVIDER_IDS.map((id) => [id, id === "rocketapi" || id === "hikerapi"])) as Record<RouteProviderId, boolean>,
       },
       clients,

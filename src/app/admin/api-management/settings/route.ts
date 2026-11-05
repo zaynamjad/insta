@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_SESSION_COOKIE, isValidSessionToken } from "@/lib/admin-auth";
-import { getAllApiKeys } from "@/lib/story/key-store";
-import { getInstaloaderStatus } from "@/lib/story/hybrid-config";
+import { keyValues, storedKeysFrom } from "@/lib/story/key-store";
+import { propagationNotice, readConfigItemsFresh } from "@/lib/story/provider-config";
 import {
   PROVIDER_IDS,
   ROUTE_PROVIDER_IDS,
@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 
 /**
  * Saves the ranked provider chain: each provider's priority (1 = Primary,
- * 2 = Secondary, 3, …), how many providers one lookup may try (1 = no
+ * 2 = Secondary, 3), how many providers one lookup may try (1 = no
  * failover), and per-provider enable switches. Priorities must be distinct
  * so the order is unambiguous.
  */
@@ -50,11 +50,11 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const keyLists = await Promise.all(PROVIDER_IDS.map((id) => getAllApiKeys(id)));
-    const configured = {
-      ...Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, keyLists[i].length > 0])),
-      instaloader: getInstaloaderStatus().state === "ready",
-    } as Record<RouteProviderId, boolean>;
+    // Validate against the keys as they are now, not a cached snapshot.
+    const items = await readConfigItemsFresh();
+    const configured = Object.fromEntries(
+      PROVIDER_IDS.map((id) => [id, keyValues(storedKeysFrom(items, id)).length > 0]),
+    ) as Record<RouteProviderId, boolean>;
     const problem = validateProviderSettings(settings, configured);
     if (problem) return redirectTo(req, { error: problem });
 
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
     return redirectTo(req, { error: err instanceof Error ? err.message : "Failed to save settings." });
   }
 
-  return redirectTo(req, { notice: "Provider order saved. It applies to the next request." });
+  return redirectTo(req, { notice: `Provider order saved. ${propagationNotice()}` });
 }
 
 function redirectTo(req: NextRequest, params: { error?: string; notice?: string }) {

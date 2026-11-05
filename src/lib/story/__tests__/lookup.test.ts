@@ -13,7 +13,12 @@ vi.mock("@/lib/redis", () => ({ getRedisClient: () => redis }));
 vi.mock("../usage", () => ({ recordCacheEvent: vi.fn(async () => {}) }));
 vi.mock("../index", async () => {
   const { ProviderError } = await import("../provider");
-  return { getProvider: () => getProviderMock(), ProviderError };
+  // Same memoize-once contract as the real `lazyProvider`.
+  const lazyProvider = () => {
+    let p: Promise<StoryProvider> | null = null;
+    return () => (p ??= getProviderMock());
+  };
+  return { getProvider: () => getProviderMock(), lazyProvider, ProviderError };
 });
 
 import { lookupStory } from "../lookup";
@@ -91,6 +96,25 @@ describe("cache hits avoid upstream requests; misses call the provider once", ()
     expect(second).toEqual(first);
     expect(provider.getBasicProfile).toHaveBeenCalledTimes(1);
     expect(provider.getStories).toHaveBeenCalledTimes(1);
+  });
+
+  it("a fully cached lookup never builds a provider (so it reads no Global Config)", async () => {
+    await lookupStory("alice");
+    await lookupPosts("alice");
+    await lookupHighlights("alice");
+    await lookupPostByShortcode("AAA");
+    const builds = getProviderMock.mock.calls.length;
+
+    await lookupStory("alice");
+    await lookupPosts("alice");
+    await lookupHighlights("alice");
+    await lookupPostByShortcode("AAA");
+    expect(getProviderMock.mock.calls.length).toBe(builds);
+  });
+
+  it("builds the provider at most once per story lookup, even when profile and Stories both miss", async () => {
+    await lookupStory("alice");
+    expect(getProviderMock).toHaveBeenCalledTimes(1);
   });
 
   it("buys Stories by user id, not by re-resolving the username", async () => {

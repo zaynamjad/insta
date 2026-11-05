@@ -52,12 +52,20 @@ export interface ProfileEntry {
  * just to learn whether the profile is public). Cached for the profile TTL —
  * long, because bio/counts change slowly — with shorter lifetimes for "not
  * found" and private answers. A provider error throws and is never cached.
+ *
+ * `source` may be a lazy provider (see `lazyProvider`), so a cache hit never
+ * builds one.
  */
-export function loadProfileEntry(provider: StoryProvider, username: string): Promise<ProfileEntry> {
+export function loadProfileEntry(
+  source: StoryProvider | (() => Promise<StoryProvider>),
+  username: string,
+): Promise<ProfileEntry> {
   return cachedLoad<ProfileEntry>({
     feature: "profile",
     key: `profile:v1:${username}`,
     load: async () => {
+      // A lazy source is only resolved here, on a cache miss.
+      const provider = typeof source === "function" ? await source() : source;
       const fetchProfile = provider.getBasicProfile?.bind(provider) ?? provider.getProfile.bind(provider);
       return { profile: await fetchProfile(username) };
     },
