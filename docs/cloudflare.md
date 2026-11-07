@@ -106,8 +106,11 @@ fails to download is left unchanged and reported; the carousel shows initials fo
 
 ## Domain
 
-Add `instaviewstories.com` and `www.instaviewstories.com` as Custom Domains of the Worker (or routes). `src/proxy.ts`
-redirects `www` to the apex. Turn on **SSL/TLS → Edge Certificates → Always Use HTTPS**: in a local test the
+`instaviewstories.com` and `www.instaviewstories.com` are attached to the Worker as Custom Domains by the `routes` in
+`wrangler.jsonc` (the zone must be on the same Cloudflare account; at the registrar the nameservers point to Cloudflare,
+and the email-forwarding MX/SPF records are kept in Cloudflare DNS). `src/proxy.ts` redirects `www` to the apex. The
+`workers.dev` URL is switched off on purpose: search is only accepted from the real domain (origin check and reCAPTCHA),
+and the admin page lives at `https://instaviewstories.com/admin/api-management/`. Turn on **SSL/TLS → Edge Certificates → Always Use HTTPS**: in a local test the
 http→https redirect from `proxy.ts` kept its `http://` scheme, which would loop if plain-HTTP requests reached the Worker.
 
 ## Testing locally
