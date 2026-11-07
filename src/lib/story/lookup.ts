@@ -20,7 +20,7 @@ import type { StoryLookupResult, StoryErrorCode, Story } from "@/types/story";
  *      user id, so the Stories call doesn't first re-buy a username lookup.
  *
  * The provider is built lazily — only when one of those pieces is a cache
- * miss — so a fully cached lookup makes no Global Config read and no provider
+ * miss — so a fully cached lookup makes no config read and no provider
  * setup. A provider with no separate Stories source (the public-web fallback,
  * used only when no API provider has a key) answers the profile through
  * `getProfile`, and the Stories it returned there are used as-is.

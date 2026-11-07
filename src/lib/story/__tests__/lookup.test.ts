@@ -98,7 +98,7 @@ describe("cache hits avoid upstream requests; misses call the provider once", ()
     expect(provider.getStories).toHaveBeenCalledTimes(1);
   });
 
-  it("a fully cached lookup never builds a provider (so it reads no Global Config)", async () => {
+  it("a fully cached lookup never builds a provider (so it reads no config)", async () => {
     await lookupStory("alice");
     await lookupPosts("alice");
     await lookupHighlights("alice");

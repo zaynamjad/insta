@@ -1,32 +1,30 @@
-import { getAll } from "@vercel/global-config";
+import { readConfigItems, storeConfigItem } from "@/lib/config-store";
 
 /**
- * The one place that reads provider configuration (API keys and routing
- * settings) from Vercel Global Config.
+ * The one place that reads and writes provider configuration (API keys and
+ * routing settings), which lives in a Redis hash (see `config-store`).
  *
- * Every Global Config `get`/`getAll` call counts as a billed read, and the
- * free plan includes only 50,000 a month. Reading each item separately on
- * every lookup — and again inside each provider call — used up that quota
- * after a few thousand visitors. So:
+ * Reading each item separately on every lookup — and again inside each
+ * provider call — would be a Redis round trip each time. So:
  *
- *   - all items are fetched together with ONE `getAll` (one read);
+ *   - all items are fetched together with ONE `hmget` (one command);
  *   - the result is kept in memory for a short TTL (default 60 s,
  *     `PROVIDER_CONFIG_CACHE_TTL_S`, 0 disables the cache), so a warm
  *     instance does at most one read per TTL however busy it is;
  *   - concurrent callers on a cold or expired cache share one in-flight read;
- *   - if Global Config fails, the last good snapshot keeps being served
+ *   - if the read fails, the last good snapshot keeps being served
  *     (retried after a few seconds) instead of dropping every key.
  *
  * Staleness is bounded: a change made in the admin dashboard is applied at
  * once on the instance that saved it (`applyConfigWrite`), and reaches every
  * other instance within one TTL. Admin read-modify-write paths never use this
- * cache — they call `readConfigItemsFresh`, which bypasses every cache.
+ * cache — they call `readConfigItemsFresh`, which always reads Redis.
  *
  * This module is a leaf (no imports from the feature modules that parse the
  * items), so `key-store` and `provider-settings` can both depend on it.
  */
 
-/** Global Config item names. The store slug is `hikerapi-keys`, though it holds every provider's keys. */
+/** Names of the config items (fields of the Redis hash) that hold the providers' keys and the routing settings. */
 export const CONFIG_ITEMS = {
   hikerapi: "hikerApiKeys",
   scrapecreators: "scrapeCreatorsKeys",
@@ -40,7 +38,7 @@ export type ConfigItems = Readonly<Record<string, unknown>>;
 
 const DEFAULT_TTL_S = 60;
 const MAX_TTL_S = 600;
-/** After a failed read, how long to keep serving the fallback before trying Global Config again. */
+/** After a failed read, how long to keep serving the fallback before trying Redis again. */
 const ERROR_RETRY_MS = 5_000;
 
 function ttlMs(env: Record<string, string | undefined> = process.env): number {
@@ -76,7 +74,7 @@ function pick(raw: Record<string, unknown> | null | undefined): ConfigItems {
 
 /**
  * The provider configuration items, from the in-memory snapshot when it is
- * fresh, otherwise from one Global Config read. Never throws.
+ * fresh, otherwise from one Redis read. Never throws.
  */
 export function getConfigItems(): Promise<ConfigItems> {
   if (cache && Date.now() < cache.expiresAt) return Promise.resolve(cache.items);
@@ -86,11 +84,11 @@ export function getConfigItems(): Promise<ConfigItems> {
   const previous = cache;
   const promise: Promise<ConfigItems> = (async () => {
     try {
-      const items = pick(await getAll<Record<string, unknown>>(ITEM_KEYS));
+      const items = pick(await readConfigItems(ITEM_KEYS));
       if (startedAt === generation) cache = { items, expiresAt: Date.now() + ttlMs() };
       return items;
     } catch (err) {
-      console.error("[provider-config] Global Config read failed:", err instanceof Error ? err.message : err);
+      console.error("[provider-config] config read failed:", err instanceof Error ? err.message : err);
       // Keep serving the last good snapshot rather than dropping every key during an outage.
       const items = previous?.items ?? pick(null);
       if (startedAt === generation) cache = { items, expiresAt: Date.now() + Math.min(ERROR_RETRY_MS, ttlMs()) };
@@ -104,14 +102,14 @@ export function getConfigItems(): Promise<ConfigItems> {
 }
 
 /**
- * Bypasses every cache (`consistentRead`) for admin read-modify-write paths
- * and the admin dashboard, which must see the latest values. Throws on
+ * Bypasses the in-memory snapshot for admin read-modify-write paths and the
+ * admin dashboard, which must see the latest values. Throws on
  * failure so a caller never writes back a list it failed to read. Refreshes
  * this instance's snapshot as a side effect.
  */
 export async function readConfigItemsFresh(): Promise<ConfigItems> {
   const startedAt = generation;
-  const items = pick(await getAll<Record<string, unknown>>(ITEM_KEYS, { consistentRead: true }));
+  const items = pick(await readConfigItems(ITEM_KEYS));
   if (startedAt === generation) {
     generation += 1;
     inflight = null;
@@ -121,7 +119,16 @@ export async function readConfigItemsFresh(): Promise<ConfigItems> {
 }
 
 /**
- * Called after a successful Global Config write: this instance uses the new
+ * Saves one config item. Throws if it could not be stored. On success this
+ * instance uses the new value at once (see `applyConfigWrite`).
+ */
+export async function writeConfigItem(key: string, value: unknown): Promise<void> {
+  await storeConfigItem(key, value);
+  applyConfigWrite(key, value);
+}
+
+/**
+ * Called after a successful write: this instance uses the new
  * value immediately, and a read that was already in flight (which may carry
  * the old value) is discarded instead of being cached.
  */

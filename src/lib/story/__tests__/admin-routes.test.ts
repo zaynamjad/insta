@@ -4,18 +4,23 @@ import { NextRequest } from "next/server";
 /**
  * Admin API key management, provider settings and authentication, exercised
  * through the real route handlers and the real session signing. Only the
- * Global Config SDK (reads) and `fetch` (Vercel REST API writes) are faked.
+ * config store (Redis reads and writes) is faked.
  */
 const gc = vi.hoisted(() => ({ items: {} as Record<string, unknown>, fail: false }));
 const getAllMock = vi.hoisted(() =>
   vi.fn(async (keys?: string[]) => {
-    if (gc.fail) throw new Error("Global Config unreachable");
+    if (gc.fail) throw new Error("Redis unreachable");
     const out: Record<string, unknown> = {};
     for (const k of keys ?? []) if (k in gc.items) out[k] = structuredClone(gc.items[k]);
     return out;
   }),
 );
-vi.mock("@vercel/global-config", () => ({ getAll: getAllMock, get: vi.fn() }));
+const storeMock = vi.hoisted(() =>
+  vi.fn(async (key: string, value: unknown) => {
+    gc.items[key] = structuredClone(value); // the store now holds the written value
+  }),
+);
+vi.mock("@/lib/config-store", () => ({ readConfigItems: getAllMock, storeConfigItem: storeMock }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => null }));
 
 import { POST as keysPost } from "@/app/admin/api-management/keys/route";
@@ -28,7 +33,6 @@ import { getAllApiKeys } from "../key-store";
 import { getProviderSettings } from "../provider-settings";
 
 const entry = (id: string) => ({ id, label: id, key: `${id}-secret`, addedAt: "2026-01-01T00:00:00Z" });
-let fetchMock: ReturnType<typeof vi.fn>;
 
 function form(path: string, fields: Record<string, string>, opts: { session?: string | null } = {}) {
   const body = new FormData();
@@ -40,14 +44,12 @@ function form(path: string, fields: Record<string, string>, opts: { session?: st
 }
 
 const location = (res: Response) => new URL(res.headers.get("location")!);
-const patches = () =>
-  fetchMock.mock.calls
-    .filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")
-    .map(([, init]) => JSON.parse(String((init as RequestInit).body)).items[0] as { key: string; value: unknown });
+const patches = () => storeMock.mock.calls.map(([key, value]) => ({ key, value }) as { key: string; value: unknown });
 
 beforeEach(() => {
   resetProviderConfigForTests();
   getAllMock.mockClear();
+  storeMock.mockClear();
   gc.fail = false;
   gc.items = {
     [CONFIG_ITEMS.hikerapi]: [entry("h1")],
@@ -56,16 +58,7 @@ beforeEach(() => {
     [CONFIG_ITEMS.settings]: { order: ["scrapecreators", "hikerapi", "rocketapi"], maxProviders: 3, enabled: {} },
   };
   vi.stubEnv("ADMIN_DASHBOARD_PASSWORD", "correct horse");
-  vi.stubEnv("VERCEL_API_TOKEN", "test-token");
   vi.stubEnv("PROVIDER_CONFIG_CACHE_TTL_S", "");
-  fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      const { key, value } = JSON.parse(String(init.body)).items[0];
-      gc.items[key] = value; // the store now holds the written value
-    }
-    return new Response("{}", { status: 200 });
-  });
-  vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -87,7 +80,7 @@ describe("authentication", () => {
       }
     }
     expect(getAllMock).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storeMock).not.toHaveBeenCalled();
   });
 
   it("a session signed for a different password is rejected", async () => {
@@ -109,13 +102,13 @@ describe("authentication", () => {
 });
 
 describe("API key management", () => {
-  it("adds a key on top of the CURRENT list (fresh, consistent read) and uses it at once", async () => {
+  it("adds a key on top of the CURRENT list (a fresh read) and uses it at once", async () => {
     await getAllApiKeys("rocketapi"); // warm this instance's snapshot
     gc.items[CONFIG_ITEMS.rocketapi] = [entry("r1"), entry("r2"), entry("r3")]; // added on another server
 
     const res = await keysPost(form("/admin/api-management/keys", { intent: "add", provider: "rocketapi", label: "New", key: "r4-secret" }));
     expect(location(res).searchParams.get("notice")).toMatch(/other servers pick it up within 60 seconds/);
-    expect(getAllMock).toHaveBeenLastCalledWith(expect.any(Array), { consistentRead: true });
+    expect(getAllMock).toHaveBeenLastCalledWith(expect.any(Array)); // read fresh, not from the snapshot
 
     const [write] = patches();
     expect(write.key).toBe("rocketApiKeys");

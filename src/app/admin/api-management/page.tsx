@@ -109,14 +109,14 @@ export default async function ApiManagementPage({
     return <LoginView error={error} />;
   }
 
-  // One fresh Global Config read (every key list + the routing settings) so the admin sees the
+  // One fresh config read (every key list + the routing settings) so the admin sees the
   // current values; if it fails, show the cached snapshot and say so rather than an empty page.
   let configWarning: string | null = null;
   let configItems: ConfigItems;
   try {
     configItems = await readConfigItemsFresh();
   } catch (err) {
-    configWarning = `Couldn't read the latest configuration from Global Config (${
+    configWarning = `Couldn't read the latest configuration from the config store (${
       err instanceof Error ? err.message : "unknown error"
     }); showing the last known values.`;
     configItems = await getConfigItems();

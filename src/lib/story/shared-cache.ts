@@ -23,7 +23,7 @@ import { recordCacheEvent } from "./usage";
  * failed request.
  *
  * Without Redis credentials this falls back to a per-process Map and logs a
- * warning once in production. That fallback is NOT shared across Vercel
+ * warning once in production. That fallback is NOT shared across serverless
  * invocations and is not presented as if it were: `isSharedCacheAvailable()`
  * reports the truth and the admin dashboard shows it.
  */

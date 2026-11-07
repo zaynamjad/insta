@@ -2,7 +2,7 @@ export const SITE_NAME = "InstaViewStories";
 export const SITE_TAGLINE = "Simple, Fast and Free Instagram Story Viewer";
 const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 export const SITE_URL = (
-  rawSiteUrl && !rawSiteUrl.includes("vercel.app") && !rawSiteUrl.includes("localhost")
+  rawSiteUrl && !/vercel\.app|workers\.dev|pages\.dev|localhost/.test(rawSiteUrl)
     ? rawSiteUrl
     : "https://instaviewstories.com"
 ).replace(/\/$/, "");

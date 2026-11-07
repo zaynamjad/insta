@@ -1,6 +1,5 @@
-import { writeGlobalConfigItem } from "@/lib/global-config-write";
 import type { ApiProviderId } from "./key-store";
-import { CONFIG_ITEMS, getConfigItems } from "./provider-config";
+import { CONFIG_ITEMS, getConfigItems, writeConfigItem } from "./provider-config";
 
 /**
  * Every data source the backend can use, in one ranked fallback chain. All of
@@ -12,7 +11,7 @@ export type RouteProviderId = ApiProviderId;
 /**
  * The admin-chosen routing: the providers in priority order (1st = Primary,
  * 2nd = Secondary, 3rd), how many of them one lookup may try, and
- * per-provider on/off switches. Persisted in the same Global Config store
+ * per-provider on/off switches. Persisted in the same Redis config hash
  * as the API keys (item `apiProviderSettings`) and read through the shared
  * config snapshot (`provider-config`), so a dashboard change applies within
  * one cache TTL (at once on the instance that saved it) with no deploy or
@@ -131,13 +130,13 @@ export function providerSettingsFrom(items: Readonly<Record<string, unknown>>): 
   return parseProviderSettings(items[STORE_KEY]);
 }
 
-/** Never throws — a Global Config outage degrades to the last good snapshot, or the default order. */
+/** Never throws — a config store outage degrades to the last good snapshot, or the default order. */
 export async function getProviderSettings(): Promise<ApiProviderSettings> {
   return providerSettingsFrom(await getConfigItems());
 }
 
 export async function writeProviderSettings(settings: ApiProviderSettings): Promise<void> {
-  await writeGlobalConfigItem(STORE_KEY, settings);
+  await writeConfigItem(STORE_KEY, settings);
 }
 
 /**

@@ -84,6 +84,26 @@ export class FakeRedis {
     return ((this.live(key)?.value as T[] | undefined) ?? []).slice(start, stop + 1);
   }
 
+  async hset(key: string, fields: Record<string, unknown>): Promise<number> {
+    const h = this.hash(key);
+    let added = 0;
+    for (const [f, v] of Object.entries(fields)) {
+      if (!(f in h)) added += 1;
+      h[f] = v;
+    }
+    return added;
+  }
+
+  /** Like Upstash: only fields that exist come back, and nothing at all yields null. */
+  async hmget<T>(key: string, ...fields: string[]): Promise<T | null> {
+    const e = this.live(key);
+    if (!e) return null;
+    const h = e.value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const f of fields) if (f in h) out[f] = h[f];
+    return Object.keys(out).length ? (out as T) : null;
+  }
+
   async hincrby(key: string, field: string, by: number): Promise<number> {
     const h = this.hash(key);
     h[field] = Number(h[field] ?? 0) + by;

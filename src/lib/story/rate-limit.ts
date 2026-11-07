@@ -10,7 +10,7 @@
  *    searching.
  *
  * Both are per-instance only (see the project README's scaling notes) —
- * swap for a shared store (e.g. Upstash Redis via the Vercel Marketplace)
+ * swap for a shared store (e.g. Upstash Redis)
  * once traffic outgrows a single warm instance.
  */
 

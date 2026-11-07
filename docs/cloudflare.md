@@ -2,7 +2,8 @@
 
 The app is a server-rendered Next.js 16 app (API routes, admin, `src/proxy.ts`). On Cloudflare it runs as a
 **Worker** built with the [OpenNext Cloudflare adapter](https://opennext.js.org/cloudflare)
-(`@opennextjs/cloudflare`). It still deploys on Vercel unchanged; the Cloudflare files are ignored there.
+(`@opennextjs/cloudflare`). Vercel is no longer used anywhere in the code: there is no `vercel.json` and no
+`@vercel/*` package, and the admin configuration is stored in Redis.
 
 ## What is in the repo
 
@@ -44,15 +45,42 @@ Runtime variables and secrets (Worker → Settings → *Variables and secrets*):
 
 | Name | Notes |
 |---|---|
-| `GLOBAL_CONFIG` | Vercel Global Config connection string (`https://edge-config.vercel.com/ecfg_…?token=…`). Vercel injects it automatically; on Cloudflare it has to be set by hand. Holds the provider keys and order |
-| `VERCEL_API_TOKEN` | Lets the admin page and the key clean-up write to Global Config |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis, **read-write** token (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Besides the cache it holds the admin configuration (provider keys, order, featured accounts) in the `app-config` hash — without Redis the admin page cannot save anything |
 | `ADMIN_DASHBOARD_PASSWORD` | `/admin/api-management` login |
 | `RECAPTCHA_PROJECT_ID`, `RECAPTCHA_API_KEY` | reCAPTCHA Enterprise verification |
 | *(optional)* `SCRAPFLY_API_KEY` | public-web fallback |
 | *(optional)* `CACHE_TTL_*`, `HIKERAPI_MAX_CALLS_PER_REQUEST`, `PROVIDER_MAX_CALLS_PER_REQUEST`, `KEY_COOLDOWN_S`, `BREAKER_*` | see `docs/hybrid-backend.md` |
 
 `process.env` is filled from the Worker's variables because of `nodejs_compat` and a compatibility date after 2025-04-01.
+
+## Moving the configuration out of Vercel Global Config
+
+The provider keys, the provider order and the featured accounts used to be stored in Vercel Global Config and are now
+read from the Redis hash `app-config`. Nothing is copied automatically, and **until it is, the new site has no provider
+keys** (searches fall back to the limited public-web mode). Do this once, before pointing the domain at Cloudflare:
+
+1. Get the old connection string: Vercel dashboard → the project → Settings → Environment Variables → `GLOBAL_CONFIG`
+   (`https://edge-config.vercel.com/ecfg_…?token=…`), and the Upstash REST URL and read-write token.
+2. Dry run (shows what would be copied, never prints a key), then copy — in PowerShell:
+
+   ```powershell
+   $env:OLD_GLOBAL_CONFIG = "https://edge-config.vercel.com/ecfg_...?token=..."
+   $env:KV_REST_API_URL   = "https://....upstash.io"
+   $env:KV_REST_API_TOKEN = "<read-write token>"
+   node scripts/migrate-global-config-to-redis.mjs            # dry run
+   node scripts/migrate-global-config-to-redis.mjs --apply    # copy (items already in Redis are left alone)
+   ```
+3. Open `/admin/api-management` on the new site and check the keys and the order, then press *Test connection*.
+4. Delete `scripts/migrate-global-config-to-redis.mjs`. Alternatively skip the script and add the keys again in the
+   admin page.
+
+Two things to know:
+
+- **Do not merge this to `main` while the Vercel project is still connected to GitHub.** Vercel would deploy it, and the
+  Vercel site would then read an empty Redis configuration. Run the migration first (or disconnect the repository from
+  the Vercel project).
+- The featured accounts' logos are public **Vercel Blob** URLs stored in that configuration. They keep working only as
+  long as that Blob store exists; to leave Vercel completely, re-host the images and update the `featuredProfiles` item.
 
 ## Domain
 
