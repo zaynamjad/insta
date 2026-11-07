@@ -10,12 +10,10 @@ import { writeConfigItem } from "./provider-config";
  * well-known accounts, not something worth spending HikerAPI credits on
  * every day or week just to keep warm.
  *
- * `logoUrl` is a public image URL hosted on Vercel Blob (uploaded once, so it
- * outlives the Vercel account only as long as that Blob store is kept), not the
- * original Instagram CDN one —
- * Instagram's signed CDN URLs expire; re-hosting the image once at
- * population time is what makes this genuinely permanent instead of just
- * long-TTL-cached.
+ * `logoUrl` is a permanently hosted copy of the logo, not the original Instagram
+ * CDN URL: those are signed and expire, so the image is re-hosted once at
+ * population time. Originally that was Vercel Blob; `scripts/rehost-featured-logos.mjs`
+ * moves them to the Worker's own static assets (`/featured/<username>.<ext>`).
  */
 export interface StoredFeaturedProfile {
   username: string;

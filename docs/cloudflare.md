@@ -74,13 +74,35 @@ keys** (searches fall back to the limited public-web mode). Do this once, before
 4. Delete `scripts/migrate-global-config-to-redis.mjs`. Alternatively skip the script and add the keys again in the
    admin page.
 
-Two things to know:
+**Do not merge this to `main` while the Vercel project is still connected to GitHub.** Vercel would deploy it, and the
+Vercel site would then read an empty Redis configuration. Run the migration first (or disconnect the repository from
+the Vercel project).
 
-- **Do not merge this to `main` while the Vercel project is still connected to GitHub.** Vercel would deploy it, and the
-  Vercel site would then read an empty Redis configuration. Run the migration first (or disconnect the repository from
-  the Vercel project).
-- The featured accounts' logos are public **Vercel Blob** URLs stored in that configuration. They keep working only as
-  long as that Blob store exists; to leave Vercel completely, re-host the images and update the `featuredProfiles` item.
+## Moving the featured logos off Vercel Blob
+
+The featured accounts' logos were uploaded to Vercel Blob and their URLs sit in the `featuredProfiles` item. To drop
+the last Vercel dependency, copy them into the Worker's own static assets (`public/featured/`). Do it after the
+migration above and while the Blob URLs still answer:
+
+```powershell
+$env:KV_REST_API_URL   = "https://....upstash.io"
+$env:KV_REST_API_TOKEN = "<read-write token>"
+node scripts/rehost-featured-logos.mjs            # dry run: shows what would be saved
+node scripts/rehost-featured-logos.mjs --apply    # saves public/featured/*.jpg|png|webp and rewrites the stored URLs
+npm run deploy                                    # right away: the new URLs only work once the files are deployed
+```
+
+Commit `public/featured/` afterwards (so Workers Builds deploys the same files) and delete the script. A logo that
+fails to download is left unchanged and reported; the carousel shows initials for any account without a logo.
+
+## Leaving Vercel completely — checklist
+
+1. Provider keys, order and featured accounts are in Redis (migration above) and the logos are re-hosted.
+2. `instaviewstories.com` is on Cloudflare DNS (add the site in Cloudflare, switch the nameservers at the registrar,
+   keep the email-forwarding MX/SPF records) and attached to the Worker (below).
+3. Disconnect the repository in Vercel (Project → Settings → Git) and delete the Vercel project, its Global Config and
+   Blob stores, and the leftover `GLOBAL_CONFIG` / `BLOB_READ_WRITE_TOKEN` variables.
+4. Revoke any Vercel tokens that were ever pasted anywhere (Vercel → Account Settings → Tokens).
 
 ## Domain
 
