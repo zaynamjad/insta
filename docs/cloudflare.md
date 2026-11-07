@@ -53,6 +53,13 @@ Runtime variables and secrets (Worker → Settings → *Variables and secrets*):
 
 `process.env` is filled from the Worker's variables because of `nodejs_compat` and a compatibility date after 2025-04-01.
 
+Keep these as type **Secret**, not plain text, and set only the names in the table above (not a whole `.env`: the
+old `ADMIN_USERNAME`, `KV_URL`, `REDIS_URL`, `KV_REST_API_READ_ONLY_TOKEN` and `FEATURED_PROFILES_CACHE_TTL_HOURS` are
+unused, and the first two Redis URLs contain the database password). Secrets survive `wrangler deploy`; plain-text
+variables added only in the dashboard are removed by the next deploy, because `wrangler.jsonc` has no `vars`. To set or
+restore the secrets from a shell without printing them, pipe a JSON object into
+`npx wrangler secret bulk --name instaviewstories`.
+
 ## Moving the configuration out of Vercel Global Config
 
 The provider keys, the provider order and the featured accounts used to be stored in Vercel Global Config and are now
