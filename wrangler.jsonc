@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Must be the same as the Worker's name in the Cloudflare dashboard (Workers Builds checks it).
+  "name": "instaviewstories",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  // nodejs_compat: node:crypto etc., Node.js middleware (src/proxy.ts) and process.env populated from the
+  // Worker's variables/secrets. global_fetch_strictly_public: fetch() to public URLs, as in Next.js.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Self reference, used by OpenNext for internal requests.
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "instaviewstories"
+    }
+  ],
+  // next/image optimization (Header, Footer, home page, featured carousel).
+  "images": {
+    "binding": "IMAGES"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
