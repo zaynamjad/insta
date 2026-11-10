@@ -33,6 +33,13 @@ function numericFields(body: unknown): Record<string, number> {
   return out;
 }
 
+/** `YYYY-MM-DD` (UTC) from a unix timestamp in seconds or milliseconds, or null when it isn't one. */
+function formatExpiry(value: number | null): string | null {
+  if (value === null || value <= 0) return null;
+  const date = new Date(value < 1e12 ? value * 1000 : value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
 /**
  * Builds the credits-left summary from `GET /usage` plus the response
  * headers RocketAPI documents (`x-ratelimit-requests-remaining` / `-limit`,
@@ -48,7 +55,9 @@ export function summarizeRocketUsage(body: unknown, headers: Pick<Headers, "get"
   const find = (re: RegExp) => Object.entries(fields).find(([k]) => re.test(k))?.[1] ?? null;
 
   const limit = headerLimit ?? find(/limit|quota|total/);
-  const used = find(/used|spent|usage/);
+  // RocketAPI's real /usage answer is {"requests": <made so far>, "limit": <allowance>, "expires_at": <unix seconds>}:
+  // `requests` counts what was USED (a fresh key reports 0), so alongside a limit it is the "used" figure.
+  const used = find(/used|spent|usage/) ?? (limit !== null ? (fields["requests"] ?? null) : null);
   // Many APIs report only the limit and what has been used; "left" is then the difference.
   const remaining =
     headerRemaining ??
@@ -65,6 +74,9 @@ export function summarizeRocketUsage(body: unknown, headers: Pick<Headers, "get"
     const raw = Object.entries(fields).slice(0, 5).map(([k, v]) => `${k}=${v}`).join(", ");
     return { summary: raw ? `Key OK — usage: ${raw}` : "Key OK (usage format not recognised)", remaining: null };
   }
+  // Trial keys expire; show when, so a key that is about to lapse is noticed before it starts failing.
+  const expires = formatExpiry(find(/^(expires?_?at|expiry|expires)$/));
+  if (expires) parts.push(`expires ${expires}`);
   return { summary: parts.join(" · "), remaining };
 }
 

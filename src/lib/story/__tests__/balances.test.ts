@@ -34,6 +34,24 @@ describe("RocketAPI credits left", () => {
     expect(summarizeRocketUsage({ credits: { left: 7 } }, headers({})).remaining).toBe(7);
   });
 
+  it("reads RocketAPI's real /usage answer: `requests` is what was used, so credits left = limit - requests", () => {
+    // Real shapes seen from the live API (trial keys with 100 requests that expire).
+    expect(summarizeRocketUsage({ requests: 11, limit: 100, expires_at: 1796554402 }, headers({}))).toEqual({
+      summary: "89 of 100 requests left · expires 2026-12-06",
+      remaining: 89,
+    });
+    expect(summarizeRocketUsage({ requests: 0, limit: 100, expires_at: 1796650216 }, headers({})).remaining).toBe(100);
+    // Used up: this is what lets an exhausted key be removed automatically.
+    expect(summarizeRocketUsage({ requests: 100, limit: 100, expires_at: 1796554402 }, headers({})).remaining).toBe(0);
+    // The rate-limit headers still win when RocketAPI sends them.
+    expect(summarizeRocketUsage({ requests: 11, limit: 100 }, headers({ "x-ratelimit-requests-remaining": "7" })).remaining).toBe(7);
+    // `requests` without any limit is not guessed at (it could be anything).
+    expect(summarizeRocketUsage({ requests: 5 }, headers({})).remaining).toBeNull();
+    // A millisecond timestamp works too, and a nonsense one is simply left out.
+    expect(summarizeRocketUsage({ requests: 1, limit: 10, expires_at: 1796554402000 }, headers({})).summary).toContain("expires 2026-12-06");
+    expect(summarizeRocketUsage({ requests: 1, limit: 10, expires_at: -5 }, headers({})).summary).toBe("9 of 10 requests left");
+  });
+
   it("shows raw numbers, or says plainly it can't read the format, instead of guessing", () => {
     expect(summarizeRocketUsage({ foo: 3, bar: { baz: 4 } }, headers({}))).toEqual({ summary: "Key OK — usage: foo=3, bar.baz=4", remaining: null });
     expect(summarizeRocketUsage({ message: "ok" }, headers({}))).toEqual({ summary: "Key OK (usage format not recognised)", remaining: null });
