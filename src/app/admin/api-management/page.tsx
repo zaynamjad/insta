@@ -81,7 +81,7 @@ async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<B
   }
 }
 
-type KeyIssueInfo = { issue: KeyIssue; retryInS: number } | null;
+type KeyIssueInfo = { issue: KeyIssue; retryInS: number; detail?: string } | null;
 
 interface Status {
   text: string;
@@ -414,6 +414,11 @@ function ProviderCard({
                 <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600">
                   {keyIssues[i]!.issue === "out_of_credits" ? "Out of credits" : keyIssues[i]!.issue === "rejected" ? "Rejected" : "Failing"} — skipped
                   {keyIssues[i]!.retryInS > 0 ? ` for ~${Math.ceil(keyIssues[i]!.retryInS / 60)} min` : ""}
+                </span>
+              )}
+              {keyIssues[i]?.detail && (
+                <span className="ml-2 text-[11px] text-foreground/50">
+                  {label} said: &ldquo;{keyIssues[i]!.detail}&rdquo;
                 </span>
               )}
             </li>

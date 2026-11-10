@@ -250,7 +250,7 @@ export class RocketApiStoryProvider implements StoryProvider {
     retire: { key: string; why: string }[],
   ): Promise<Outcome> {
     let lastError: ProviderError | null = null;
-    const suspects: string[] = []; // keys that failed in an unclassifiable way
+    const suspects: { key: string; message: string }[] = []; // keys that failed in an unclassifiable way
 
     for (let i = 0; i < keys.length; i++) {
       const res = await this.attempt(method, payload, keys[i]);
@@ -275,14 +275,14 @@ export class RocketApiStoryProvider implements StoryProvider {
 
       if (failure) {
         lastError = await this.skipKey(keys[i], failure, res.status, position);
-        if (failure.kind === "unknown") suspects.push(keys[i]);
+        if (failure.kind === "unknown") suspects.push({ key: keys[i], message: failure.message || `HTTP ${res.status}` });
         if (failure.kind === "out_of_credits") retire.push({ key: keys[i], why: failure.message || `HTTP ${res.status}` });
         continue;
       }
 
       // This key was served. Any earlier key that failed unclassifiably failed because of itself.
       await this.markSuspects(suspects);
-      for (const key of suspects) retire.push({ key, why: "failed where the next key worked" });
+      for (const { key } of suspects) retire.push({ key, why: "failed where the next key worked" });
 
       const inner = envelope!.response!.status_code;
       if (inner === 404) return { kind: "notFound" };
@@ -303,7 +303,7 @@ export class RocketApiStoryProvider implements StoryProvider {
   /** Records why a key can't be used (hard problems are remembered) and returns the error to report if no key works. */
   private async skipKey(key: string, failure: Failure, status: number, position: string): Promise<ProviderError> {
     if (failure.kind === "out_of_credits" || failure.kind === "rejected") {
-      await markKeyUnavailable("rocketapi", key, failure.kind);
+      await markKeyUnavailable("rocketapi", key, failure.kind, failure.message || `HTTP ${status}`);
       console.warn(
         `[rocketapi] ${position} is ${failure.kind === "out_of_credits" ? "out of credits" : "rejected"} (${failure.message || `HTTP ${status}`}); trying the next RocketAPI key`,
       );
@@ -340,9 +340,9 @@ export class RocketApiStoryProvider implements StoryProvider {
     }
   }
 
-  private async markSuspects(suspects: string[]): Promise<void> {
-    for (const key of suspects) {
-      await markKeyUnavailable("rocketapi", key, "failing");
+  private async markSuspects(suspects: { key: string; message: string }[]): Promise<void> {
+    for (const { key, message } of suspects) {
+      await markKeyUnavailable("rocketapi", key, "failing", message);
       console.warn("[rocketapi] a key failed where the next key worked; skipping it for a short while");
     }
   }

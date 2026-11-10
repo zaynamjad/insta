@@ -31,7 +31,14 @@ export type KeyIssue = "out_of_credits" | "rejected" | "failing";
 const SOFT_COOLDOWN_CAP_S = 120;
 
 const PREFIX = "key-health:";
-const memory = new Map<string, { issue: KeyIssue; until: number }>();
+const DETAIL_MAX = 120;
+const memory = new Map<string, { issue: KeyIssue; until: number; detail?: string }>();
+
+/** One short line, so a provider's own wording can be stored next to the mark and shown in the admin. */
+function oneLine(detail: string | undefined): string | undefined {
+  const text = detail?.replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, DETAIL_MAX);
+  return text || undefined;
+}
 
 /** A short one-way fingerprint of a key, safe to put in Redis key names and logs. */
 export function keyFingerprint(key: string): string {
@@ -42,38 +49,49 @@ function slot(provider: string, key: string): string {
   return `${PREFIX}${provider}:${keyFingerprint(key)}`;
 }
 
-export async function markKeyUnavailable(provider: string, key: string, issue: KeyIssue): Promise<void> {
+/**
+ * `detail` is what the provider said about the key (already stripped of any key text by the caller). It is stored
+ * with the mark as `issue|detail` so the admin page can show why a key is being skipped.
+ */
+export async function markKeyUnavailable(provider: string, key: string, issue: KeyIssue, detail?: string): Promise<void> {
+  const note = oneLine(detail);
   const configured = getHybridConfig().keyCooldownS;
   const keyCooldownS = issue === "failing" ? Math.min(configured, SOFT_COOLDOWN_CAP_S) : configured;
   const id = slot(provider, key);
   const redis = getRedisClient();
   if (!redis) {
-    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000 });
+    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000, detail: note });
     return;
   }
   try {
-    await redis.set(id, issue, { ex: keyCooldownS });
+    await redis.set(id, note ? `${issue}|${note}` : issue, { ex: keyCooldownS });
   } catch (err) {
     console.error("[key-health] mark failed:", err instanceof Error ? err.message : err);
-    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000 });
+    memory.set(id, { issue, until: Date.now() + keyCooldownS * 1000, detail: note });
   }
 }
 
 /** The recorded problem with a key and how long it will be skipped, or null when the key is fine. */
-export async function getKeyIssue(provider: string, key: string): Promise<{ issue: KeyIssue; retryInS: number } | null> {
+export async function getKeyIssue(
+  provider: string,
+  key: string,
+): Promise<{ issue: KeyIssue; retryInS: number; detail?: string } | null> {
   const id = slot(provider, key);
   const local = memory.get(id);
   if (local) {
-    if (Date.now() < local.until) return { issue: local.issue, retryInS: Math.ceil((local.until - Date.now()) / 1000) };
+    if (Date.now() < local.until) return { issue: local.issue, retryInS: Math.ceil((local.until - Date.now()) / 1000), detail: local.detail };
     memory.delete(id);
   }
   const redis = getRedisClient();
   if (!redis) return null;
   try {
     const value = await redis.get<string>(id);
-    if (value !== "out_of_credits" && value !== "rejected" && value !== "failing") return null;
+    if (typeof value !== "string") return null;
+    const sep = value.indexOf("|");
+    const issue = sep === -1 ? value : value.slice(0, sep);
+    if (issue !== "out_of_credits" && issue !== "rejected" && issue !== "failing") return null;
     const ttl = await redis.ttl(id);
-    return { issue: value, retryInS: ttl > 0 ? ttl : 0 };
+    return { issue, retryInS: ttl > 0 ? ttl : 0, detail: sep === -1 ? undefined : value.slice(sep + 1) || undefined };
   } catch {
     return null; // never let a Redis hiccup take a working key out of rotation
   }

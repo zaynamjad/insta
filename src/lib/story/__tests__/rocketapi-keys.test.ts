@@ -279,6 +279,34 @@ describe("RocketAPI reports key problems as HTTP 200 + {status:'error'} - whatev
     expect(tokenOf(0)).toBe("Token rk2");
   });
 
+  it("remembers what RocketAPI said about a key, so the admin page can show why it is skipped", async () => {
+    fetchMock.mockResolvedValueOnce(err("Invalid access token")).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(await getKeyIssue("rocketapi", "rk1")).toMatchObject({ issue: "rejected", detail: "Invalid access token" });
+
+    await clearKeyMark("rocketapi", "rk1");
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(err("Request could not be processed")).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(await getKeyIssue("rocketapi", "rk1")).toMatchObject({ issue: "failing", detail: "Request could not be processed" });
+  });
+
+  it("a mark without any wording still works, and the stored text never contains the key itself", async () => {
+    fetchMock.mockResolvedValueOnce(http(401)).mockResolvedValueOnce(stories());
+    await lookup();
+    expect(await getKeyIssue("rocketapi", "rk1")).toMatchObject({ issue: "rejected", detail: "HTTP 401" });
+
+    await clearKeyMark("rocketapi", "rk1");
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(err("Token rk1 is not allowed to use this method")).mockResolvedValueOnce(stories());
+    await lookup();
+    const issue = await getKeyIssue("rocketapi", "rk1");
+    expect(issue?.detail).toBe("Token *** is not allowed to use this method");
+    for (const stored of redis!.keys().filter((k) => k.startsWith("key-health:"))) {
+      expect(JSON.stringify(await redis!.get(stored))).not.toContain("rk1");
+    }
+  });
+
   it("that soft mark is short-lived (2 minutes), then the key is tried again", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     fetchMock.mockResolvedValueOnce(err("Request could not be processed")).mockResolvedValueOnce(stories());
