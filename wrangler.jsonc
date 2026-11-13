@@ -22,6 +22,15 @@
   "images": {
     "binding": "IMAGES"
   },
+  // D1: the home page's featured accounts and their logos (see migrations/). Read in code through the `DB` binding.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "instaviewstories",
+      "database_id": "1f80b6a0-f91a-4f7e-8bcc-8132b4ae58ea",
+      "migrations_dir": "migrations"
+    }
+  ],
   // Custom domains (the zone must be on this Cloudflare account). src/proxy.ts redirects www to the apex.
   "routes": [
     { "pattern": "instaviewstories.com", "custom_domain": true },

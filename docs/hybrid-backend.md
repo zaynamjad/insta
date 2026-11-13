@@ -31,7 +31,7 @@ Everything lives inside the one Next.js app (deployed on Cloudflare Workers, see
 
 ## Config reads (provider keys and settings)
 
-Provider keys, the routing settings and the featured accounts live in **one
+Provider keys and the routing settings live in **one
 Redis hash (`app-config`)** in the Upstash database the app already uses for
 its cache (`src/lib/config-store.ts`). Until 2026-11-07 they lived in Vercel
 Global Config, whose reads were billed (50,000 a month on the Hobby plan); the

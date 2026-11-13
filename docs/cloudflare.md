@@ -45,7 +45,7 @@ Runtime variables and secrets (Worker → Settings → *Variables and secrets*):
 
 | Name | Notes |
 |---|---|
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis, **read-write** token (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Besides the cache it holds the admin configuration (provider keys, order, featured accounts) in the `app-config` hash — without Redis the admin page cannot save anything |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis, **read-write** token (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Besides the cache it holds the admin configuration (provider keys and order) in the `app-config` hash — without Redis the admin page cannot save anything |
 | `ADMIN_DASHBOARD_PASSWORD` | `/admin/api-management` login |
 | `RECAPTCHA_PROJECT_ID`, `RECAPTCHA_API_KEY` | reCAPTCHA Enterprise verification |
 | *(optional)* `SCRAPFLY_API_KEY` | public-web fallback |
@@ -62,8 +62,8 @@ restore the secrets from a shell without printing them, pipe a JSON object into
 
 ## Moving the configuration out of Vercel Global Config
 
-The provider keys, the provider order and the featured accounts used to be stored in Vercel Global Config and are now
-read from the Redis hash `app-config`. Nothing is copied automatically, and **until it is, the new site has no provider
+The provider keys and the provider order used to be stored in Vercel Global Config and are now read from the Redis
+hash `app-config`. (The featured accounts moved to Cloudflare D1, see the next section.) Nothing is copied automatically, and **until it is, the new site has no provider
 keys** (searches fall back to the limited public-web mode). Do this once, before pointing the domain at Cloudflare:
 
 1. Get the old connection string: Vercel dashboard → the project → Settings → Environment Variables → `GLOBAL_CONFIG`
@@ -85,26 +85,48 @@ keys** (searches fall back to the limited public-web mode). Do this once, before
 Vercel site would then read an empty Redis configuration. Run the migration first (or disconnect the repository from
 the Vercel project).
 
-## Moving the featured logos off Vercel Blob
+## Featured accounts and their logos (Cloudflare D1)
 
-The featured accounts' logos were uploaded to Vercel Blob and their URLs sit in the `featuredProfiles` item. To drop
-the last Vercel dependency, copy them into the Worker's own static assets (`public/featured/`). Do it after the
-migration above and while the Blob URLs still answer:
+The home page carousel ("Try it on some of the most-followed accounts on Instagram") reads its accounts from a D1
+database, `instaviewstories` (binding `DB` in `wrangler.jsonc`), and the logo images are stored in it too, as BLOBs in
+their own table. R2 would be the usual place for images, but it has to be enabled in the Cloudflare dashboard first;
+these logos are a few KB each, so D1 does the job (94 KB for all twenty).
+
+| Table | Holds |
+| --- | --- |
+| `featured_profiles` | one row per account: display name, category, a rounded follower count shown until real data exists, the carousel `position` and an `active` switch; plus the real name, follower count and verified flag |
+| `featured_logos` | one image per account (`data` BLOB, `content_type`, `bytes`) — kept apart so listing the carousel never reads image bytes |
+
+The logo of `natgeo` is served by the Worker at `/api/featured-logo/natgeo/` (cached by browsers for a day). If D1 can't
+be read, the carousel falls back to the built-in list in `src/lib/story/featured-profiles.ts` (names and rounded counts,
+initials in place of logos).
+
+**Setting it up from scratch** (already done for this account):
 
 ```powershell
-$env:KV_REST_API_URL   = "https://....upstash.io"
-$env:KV_REST_API_TOKEN = "<read-write token>"
-node scripts/rehost-featured-logos.mjs            # dry run: shows what would be saved
-node scripts/rehost-featured-logos.mjs --apply    # saves public/featured/*.jpg|png|webp and rewrites the stored URLs
-npm run deploy                                    # right away: the new URLs only work once the files are deployed
+npx wrangler d1 create instaviewstories                         # then put the printed database_id in wrangler.jsonc
+npx wrangler d1 migrations apply instaviewstories --remote      # creates the tables and the 20 accounts
+$env:HERASCRAPE_API_KEY = "<a Herascrape API key>"
+node scripts/populate-featured-profiles.mjs                     # real names, follower counts and logos into D1
+npm run deploy
 ```
 
-Commit `public/featured/` afterwards (so Workers Builds deploys the same files) and delete the script. A logo that
-fails to download is left unchanged and reported; the carousel shows initials for any account without a logo.
+**Refreshing** the numbers or pictures: run `node scripts/populate-featured-profiles.mjs` again (`--dry-run` shows what
+it would store, `--only natgeo,nike` limits it to some accounts). It costs about $0.0004 per account. A page view never
+does this by itself.
+
+**Changing the list** (add, remove, reorder): edit the rows in D1, e.g.
+
+```powershell
+npx wrangler d1 execute instaviewstories --remote --command "UPDATE featured_profiles SET active = 0 WHERE username = 'cnn'"
+npx wrangler d1 execute instaviewstories --remote --command "INSERT INTO featured_profiles (username, display_name, category, country, fallback_followers, position) VALUES ('fcbarcelona', 'FC Barcelona', 'Football club', 'Spain', '110M', 21)"
+node scripts/populate-featured-profiles.mjs --only fcbarcelona   # fetches its real data and logo
+```
 
 ## Leaving Vercel completely — checklist
 
-1. Provider keys, order and featured accounts are in Redis (migration above) and the logos are re-hosted.
+1. Provider keys and order are in Redis (migration above), and the featured accounts and their logos are in D1
+   (next section).
 2. `instaviewstories.com` is on Cloudflare DNS (add the site in Cloudflare, switch the nameservers at the registrar,
    keep the email-forwarding MX/SPF records) and attached to the Worker (below).
 3. Disconnect the repository in Vercel (Project → Settings → Git) and delete the Vercel project, its Global Config and

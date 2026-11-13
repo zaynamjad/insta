@@ -4,8 +4,9 @@ import { getRedisClient } from "@/lib/redis";
 /**
  * Where the admin-managed configuration lives: ONE Redis hash (`app-config`)
  * in the Upstash database the app already uses for its cache, with one field
- * per item — each provider's API key list, the provider order and switches,
- * and the featured accounts — stored as JSON.
+ * per item — each provider's API key list and the provider order and switches —
+ * stored as JSON. (The featured accounts and their logos live in Cloudflare D1, see
+ * `story/featured-profiles-store`.)
  *
  * This is deliberately a thin layer with no caching of its own (see
  * `story/provider-config` for the short in-memory snapshot readers use). Both

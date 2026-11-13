@@ -1,6 +1,6 @@
 // One-off: copy the admin configuration from the OLD Vercel Global Config store into the Redis hash the app now
-// uses (`app-config`), so the provider keys, the provider order and the featured accounts don't have to be entered
-// again. Delete this file once it has been run.
+// uses (`app-config`), so the provider keys and the provider order don't have to be entered again. (The featured
+// accounts are not copied: they live in Cloudflare D1 now, see scripts/populate-featured-profiles.mjs.) Delete this file once it has been run.
 //
 //   Needs (as environment variables — nothing is read from files, and no secret is ever printed):
 //     OLD_GLOBAL_CONFIG   the old connection string, https://edge-config.vercel.com/ecfg_...?token=...
@@ -15,7 +15,7 @@
 //   PowerShell:  $env:OLD_GLOBAL_CONFIG = "https://edge-config.vercel.com/ecfg_...?token=..."; node scripts/...
 
 const HASH = "app-config";
-const ITEMS = ["hikerApiKeys", "scrapeCreatorsKeys", "rocketApiKeys", "apiProviderSettings", "featuredProfiles"];
+const ITEMS = ["hikerApiKeys", "scrapeCreatorsKeys", "rocketApiKeys", "apiProviderSettings"];
 
 const apply = process.argv.includes("--apply");
 const overwrite = process.argv.includes("--overwrite");
