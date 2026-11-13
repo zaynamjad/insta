@@ -44,6 +44,7 @@ export const SUPPORTED_OPERATIONS: Record<RouteProviderId, ReadonlySet<StoryOper
     "getHighlightItems",
   ]),
   rocketapi: new Set<StoryOperation>(ALL_OPERATIONS),
+  herascrape: new Set<StoryOperation>(ALL_OPERATIONS),
 };
 
 /** The configuration a request started with; later dashboard changes don't affect it. */

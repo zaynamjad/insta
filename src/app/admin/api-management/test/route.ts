@@ -5,6 +5,7 @@ import { isProviderId, PROVIDER_LABELS } from "@/lib/story/provider-settings";
 import { getKeyBalance } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance } from "@/lib/story/scrapecreators-balance";
 import { getRocketBalance } from "@/lib/story/rocketapi-balance";
+import { getHerascrapeBalance } from "@/lib/story/herascrape-balance";
 import { clearKeyMark } from "@/lib/story/key-health";
 import { recordCredits } from "@/lib/story/provider-stats";
 
@@ -15,7 +16,8 @@ export const runtime = "nodejs";
  * against the provider's balance/usage endpoint and reports the result —
  * including credits left — as a dashboard notice. HikerAPI's `/sys/balance`
  * is documented as free; this only runs on an explicit button press, never
- * automatically.
+ * automatically. A key whose account reports credits again stops being skipped at once
+ * instead of waiting out its cooldown.
  */
 export async function POST(req: NextRequest) {
   const session = req.cookies.get(ADMIN_SESSION_COOKIE)?.value;
@@ -43,8 +45,10 @@ export async function POST(req: NextRequest) {
     const tag = `key ${i + 1}`;
     if (provider === "hikerapi") {
       const r = await getKeyBalance(keys[i]);
-      if (r.status === "ok") parts.push(`${tag} OK (${r.balance.requests.toLocaleString()} requests left)`);
-      else {
+      if (r.status === "ok") {
+        parts.push(`${tag} OK (${r.balance.requests.toLocaleString()} requests left)`);
+        if (r.balance.requests > 0) await clearKeyMark("hikerapi", keys[i]);
+      } else {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
       }
@@ -58,11 +62,21 @@ export async function POST(req: NextRequest) {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
       }
+    } else if (provider === "herascrape") {
+      const r = await getHerascrapeBalance(keys[i]);
+      if (r.status === "ok") {
+        parts.push(`${tag} OK (${r.summary})`);
+        if (r.remaining === null || r.remaining > 0) await clearKeyMark("herascrape", keys[i]);
+      } else {
+        failed = true;
+        parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);
+      }
     } else {
       const r = await getScrapeCreatorsBalance(keys[i]);
       if (r.status === "ok") {
         parts.push(`${tag} OK (${r.credits.toLocaleString()} credits)`);
         await recordCredits("scrapecreators", { remaining: r.credits });
+        if (r.credits > 0) await clearKeyMark("scrapecreators", keys[i]);
       } else {
         failed = true;
         parts.push(`${tag} ${r.status === "invalid" ? "rejected" : `failed (${r.message})`}`);

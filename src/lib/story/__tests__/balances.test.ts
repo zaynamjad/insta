@@ -18,7 +18,7 @@ describe("RocketAPI credits left", () => {
     const r = await getRocketBalance("rk");
     expect(fetchMock.mock.calls[0][0]).toBe("https://v1.rocketapi.io/usage");
     expect(fetchMock.mock.calls[0][1].headers.authorization).toBe("Token rk");
-    expect(r).toEqual({ status: "ok", summary: "4,210 of 5,000 requests left", remaining: 4210 });
+    expect(r).toEqual({ status: "ok", summary: "4,210 of 5,000 requests left", remaining: 4210, limit: 5000 });
   });
 
   it("builds the summary from the documented rate-limit headers", () => {

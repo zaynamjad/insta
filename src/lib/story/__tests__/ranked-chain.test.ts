@@ -62,6 +62,7 @@ function chain(
     hikerapi: ok(),
     scrapecreators: ok(),
     rocketapi: ok(),
+    herascrape: ok(),
     ...clients,
   };
   const router = new RoutedStoryProvider(

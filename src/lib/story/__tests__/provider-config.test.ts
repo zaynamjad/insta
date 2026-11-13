@@ -76,7 +76,7 @@ describe("config read count", () => {
     await getConfigItems();
     expect(getAllMock).toHaveBeenCalledTimes(1);
     const [keys] = getAllMock.mock.calls[0];
-    expect([...(keys ?? [])].sort()).toEqual(["apiProviderSettings", "hikerApiKeys", "rocketApiKeys", "scrapeCreatorsKeys"]);
+    expect([...(keys ?? [])].sort()).toEqual(["apiProviderSettings", "herascrapeKeys", "hikerApiKeys", "rocketApiKeys", "scrapeCreatorsKeys"]);
     expect(keys).not.toContain("tikHubKeys");
   });
 
@@ -130,7 +130,7 @@ describe("outages", () => {
   it("a failed read on a cold instance degrades to 'no keys' without throwing", async () => {
     gc.fail = true;
     expect(await getAllApiKeys("hikerapi")).toEqual([]);
-    expect((await getProviderSettings()).order).toEqual(["scrapecreators", "hikerapi", "rocketapi"]);
+    expect((await getProviderSettings()).order).toEqual(["scrapecreators", "hikerapi", "rocketapi", "herascrape"]);
   });
 
   it("keeps serving the last good snapshot during an outage, and retries after 5 s rather than on every request", async () => {

@@ -22,19 +22,19 @@ const settings = (over: Partial<ApiProviderSettings> = {}): ApiProviderSettings 
 });
 
 describe("the provider set", () => {
-  it("is exactly HikerAPI, Scrape Creators and RocketAPI", () => {
-    expect([...PROVIDER_IDS].sort()).toEqual(["hikerapi", "rocketapi", "scrapecreators"]);
-    expect([...ROUTE_PROVIDER_IDS].sort()).toEqual(["hikerapi", "rocketapi", "scrapecreators"]);
+  it("is exactly HikerAPI, Scrape Creators, RocketAPI and Herascrape", () => {
+    expect([...PROVIDER_IDS].sort()).toEqual(["herascrape", "hikerapi", "rocketapi", "scrapecreators"]);
+    expect([...ROUTE_PROVIDER_IDS].sort()).toEqual(["herascrape", "hikerapi", "rocketapi", "scrapecreators"]);
   });
 });
 
 describe("parseProviderSettings", () => {
-  it("defaults to Scrape Creators → HikerAPI → RocketAPI, all three tried", () => {
+  it("defaults to Scrape Creators → HikerAPI → RocketAPI → Herascrape, all four allowed (a provider without a key is skipped)", () => {
     const d = parseProviderSettings(undefined);
     expect(d).toEqual(DEFAULT_PROVIDER_SETTINGS);
-    expect(d.order).toEqual(["scrapecreators", "hikerapi", "rocketapi"]);
-    expect(d.maxProviders).toBe(3);
-    expect(d.enabled).toEqual({ hikerapi: true, scrapecreators: true, rocketapi: true });
+    expect(d.order).toEqual(["scrapecreators", "hikerapi", "rocketapi", "herascrape"]);
+    expect(d.maxProviders).toBe(4);
+    expect(d.enabled).toEqual({ hikerapi: true, scrapecreators: true, rocketapi: true, herascrape: true });
     expect(parseProviderSettings({ order: "x", enabled: "y" })).toEqual(DEFAULT_PROVIDER_SETTINGS);
   });
 
@@ -44,19 +44,21 @@ describe("parseProviderSettings", () => {
       maxProviders: 2,
       enabled: { hikerapi: false },
     });
-    expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
+    // Settings saved before Herascrape existed get it appended, switched on (it only joins once it has a key).
+    expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
     expect(s.maxProviders).toBe(2);
     expect(s.enabled.hikerapi).toBe(false);
     expect(s.enabled.rocketapi).toBe(true);
+    expect(s.enabled.herascrape).toBe(true);
   });
 
   it("repairs a damaged order: drops unknown and duplicate ids, appends missing ones", () => {
     const s = parseProviderSettings({ order: ["rocketapi", "bogus", "rocketapi", "hikerapi"] });
-    expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
+    expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
   });
 
   it("clamps max providers to the number of providers", () => {
-    expect(parseProviderSettings({ maxProviders: 99 }).maxProviders).toBe(3);
+    expect(parseProviderSettings({ maxProviders: 99 }).maxProviders).toBe(4);
     expect(parseProviderSettings({ maxProviders: 0 }).maxProviders).toBe(1);
   });
 
@@ -69,14 +71,14 @@ describe("parseProviderSettings", () => {
 
     it("drops the removed providers and keeps the relative order of the rest", () => {
       const s = parseProviderSettings(stored);
-      expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
-      expect(Object.keys(s.enabled).sort()).toEqual(["hikerapi", "rocketapi", "scrapecreators"]);
+      expect(s.order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
+      expect(Object.keys(s.enabled).sort()).toEqual(["herascrape", "hikerapi", "rocketapi", "scrapecreators"]);
     });
 
-    it("keeps the remaining providers' switches and caps the depth at three", () => {
+    it("keeps the remaining providers' switches and caps the depth at the number of providers", () => {
       const s = parseProviderSettings(stored);
-      expect(s.enabled).toEqual({ rocketapi: false, hikerapi: true, scrapecreators: true });
-      expect(s.maxProviders).toBe(3);
+      expect(s.enabled).toEqual({ rocketapi: false, hikerapi: true, scrapecreators: true, herascrape: true });
+      expect(s.maxProviders).toBe(4);
     });
 
     it("a depth that counted a removed provider still covers every remaining one", () => {
@@ -96,12 +98,12 @@ describe("parseProviderSettings", () => {
   describe("settings saved before the ranked chain existed", () => {
     it("Scrape Creators primary, failover on → Scrape Creators, HikerAPI, two tried", () => {
       const s = parseProviderSettings({ primary: "scrapecreators", fallbackEnabled: true, enabled: { hikerapi: true, scrapecreators: true } });
-      expect(s.order).toEqual(["scrapecreators", "hikerapi", "rocketapi"]);
+      expect(s.order).toEqual(["scrapecreators", "hikerapi", "rocketapi", "herascrape"]);
       expect(s.maxProviders).toBe(2);
     });
     it("HikerAPI primary, failover off → HikerAPI first, only one tried", () => {
       const s = parseProviderSettings({ primary: "hikerapi", fallbackEnabled: false });
-      expect(s.order).toEqual(["hikerapi", "scrapecreators", "rocketapi"]);
+      expect(s.order).toEqual(["hikerapi", "scrapecreators", "rocketapi", "herascrape"]);
       expect(s.maxProviders).toBe(1);
     });
     it("RocketAPI starts enabled but only joins once it has a key", () => {

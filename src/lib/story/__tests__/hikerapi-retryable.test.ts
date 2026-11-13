@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HikerApiStoryProvider } from "../hikerapi-provider";
+import { resetKeyHealthForTests } from "../key-health";
 
 vi.mock("../key-store", () => ({ getAllHikerApiKeys: vi.fn(async () => ["hk_1"]) }));
 vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true, retryAfterSeconds: 0 }) }));
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+  resetKeyHealthForTests(); // a key marked dead by one case must not be skipped in the next
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });

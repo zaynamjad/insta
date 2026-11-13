@@ -29,15 +29,16 @@ export interface ApiProviderSettings {
 }
 
 /** Providers that need an API key (stored in the admin panel). */
-export const PROVIDER_IDS: readonly ApiProviderId[] = ["hikerapi", "scrapecreators", "rocketapi"];
+export const PROVIDER_IDS: readonly ApiProviderId[] = ["hikerapi", "scrapecreators", "rocketapi", "herascrape"];
 
 /** Every provider in the default priority order. */
-export const ROUTE_PROVIDER_IDS: readonly RouteProviderId[] = ["scrapecreators", "hikerapi", "rocketapi"];
+export const ROUTE_PROVIDER_IDS: readonly RouteProviderId[] = ["scrapecreators", "hikerapi", "rocketapi", "herascrape"];
 
 export const PROVIDER_LABELS: Record<RouteProviderId, string> = {
   hikerapi: "HikerAPI",
   scrapecreators: "Scrape Creators",
   rocketapi: "RocketAPI",
+  herascrape: "Herascrape",
 };
 
 /** Also used for log entries recorded before a provider was removed, which keep their raw id. */
@@ -45,18 +46,18 @@ export function providerLabel(id: string): string {
   return PROVIDER_LABELS[id as RouteProviderId] ?? id;
 }
 
-export const RANK_LABELS = ["1st (Primary)", "2nd (Secondary)", "3rd"] as const;
+export const RANK_LABELS = ["1st (Primary)", "2nd (Secondary)", "3rd", "4th"] as const;
 
 /**
- * Scrape Creators → HikerAPI → RocketAPI, with every provider allowed to be
- * tried. A provider with no key is skipped, so adding a key is what brings it
- * into the chain. Stories always skip Scrape Creators, which has no Stories
- * endpoint.
+ * Scrape Creators → HikerAPI → RocketAPI → Herascrape, with every provider
+ * allowed to be tried. A provider with no key is skipped, so adding a key is
+ * what brings it into the chain. Stories always skip Scrape Creators, which has
+ * no Stories endpoint.
  */
 export const DEFAULT_PROVIDER_SETTINGS: ApiProviderSettings = {
   order: [...ROUTE_PROVIDER_IDS],
-  maxProviders: 3,
-  enabled: { hikerapi: true, scrapecreators: true, rocketapi: true },
+  maxProviders: 4,
+  enabled: { hikerapi: true, scrapecreators: true, rocketapi: true, herascrape: true },
 };
 
 const STORE_KEY = CONFIG_ITEMS.settings;

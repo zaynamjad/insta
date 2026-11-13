@@ -68,7 +68,7 @@ function setup(
   const sc = parts.sc ?? client();
   const rocket = client();
   const scKey = opts.scKey ?? true;
-  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: rocket };
+  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: rocket, herascrape: client() };
   const router = new RoutedStoryProvider(
     {
       settings: {
@@ -179,7 +179,7 @@ describe("operations Scrape Creators cannot serve go straight to the next provid
         settings: { ...DEFAULT_PROVIDER_SETTINGS, order: ["scrapecreators", "rocketapi", "hikerapi"], maxProviders: 3 },
         configured: cfg("scrapecreators", "rocketapi", "hikerapi"),
       },
-      { scrapecreators: client(), rocketapi: rocket, hikerapi: hiker },
+      { scrapecreators: client(), rocketapi: rocket, hikerapi: hiker, herascrape: client() },
       async () => {},
     );
     await withRocket.getStories("alice");

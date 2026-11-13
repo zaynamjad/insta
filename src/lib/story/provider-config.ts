@@ -29,6 +29,7 @@ export const CONFIG_ITEMS = {
   hikerapi: "hikerApiKeys",
   scrapecreators: "scrapeCreatorsKeys",
   rocketapi: "rocketApiKeys",
+  herascrape: "herascrapeKeys",
   settings: "apiProviderSettings",
 } as const;
 

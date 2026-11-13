@@ -15,7 +15,7 @@ import { CONFIG_ITEMS, getConfigItems, readConfigItemsFresh, writeConfigItem } f
  * original HikerAPI item (`hikerApiKeys`) is untouched, and every function
  * defaults to HikerAPI so pre-existing callers behave exactly as before.
  */
-export type ApiProviderId = "hikerapi" | "scrapecreators" | "rocketapi";
+export type ApiProviderId = "hikerapi" | "scrapecreators" | "rocketapi" | "herascrape";
 
 export interface StoredApiKey {
   id: string;
@@ -31,6 +31,7 @@ const STORE_KEYS: Record<ApiProviderId, string> = {
   hikerapi: CONFIG_ITEMS.hikerapi,
   scrapecreators: CONFIG_ITEMS.scrapecreators,
   rocketapi: CONFIG_ITEMS.rocketapi,
+  herascrape: CONFIG_ITEMS.herascrape,
 };
 
 function isStoredKey(value: unknown): value is StoredApiKey {

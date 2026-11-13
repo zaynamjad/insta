@@ -1,0 +1,444 @@
+{
+  "_about": "Trimmed from real api.herascrape.com answers on 2026-11-10. Structure and field names are the real ones; only fields the app reads are kept and CDN links are shortened.",
+  "profile": {
+    "status": "success",
+    "data": {
+      "pk": 787132,
+      "id": "787132",
+      "username": "natgeo",
+      "full_name": "National Geographic",
+      "biography": "Step into wonder and find your inner explorer with National Geographic 🌎",
+      "follower_count": 268165975,
+      "following_count": 195,
+      "media_count": 32155,
+      "is_private": false,
+      "is_verified": true,
+      "external_url": "http://visitstore.bio/natgeo",
+      "profile_pic_url": "https://cdn.example/natgeo-profile.jpg",
+      "account_type": 2,
+      "has_highlight_reels": true,
+      "bio_links": [],
+      "recon_features": {
+        "enable_recon_cta": true
+      }
+    }
+  },
+  "storiesLive": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "pk": 4026820059421608000,
+          "id": "4026820059421607947_528817151",
+          "media_type": 1,
+          "product_type": "story",
+          "taken_at": 1794254379,
+          "expiring_at": 1794340779,
+          "image_versions2": {
+            "candidates": [
+              {
+                "url": "https://cdn.example/story0-image.jpg",
+                "width": 1206,
+                "height": 2144
+              }
+            ]
+          }
+        },
+        {
+          "pk": 4026839472888854500,
+          "id": "4026839472888854401_528817151",
+          "media_type": 2,
+          "product_type": "story",
+          "taken_at": 1794256693,
+          "expiring_at": 1794343093,
+          "video_duration": 60.033,
+          "image_versions2": {
+            "candidates": [
+              {
+                "url": "https://cdn.example/story1-image.jpg",
+                "width": 640,
+                "height": 1136
+              }
+            ]
+          },
+          "video_versions": [
+            {
+              "url": "https://cdn.example/story1-video.mp4",
+              "width": 720,
+              "height": 1280,
+              "type": 101
+            }
+          ]
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "storiesEmpty": {
+    "status": "success",
+    "data": {
+      "items": [],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "highlights": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "id": "highlight:18023864549864045",
+          "title": "BOTW 2027",
+          "media_count": 8,
+          "created_at": 1792502340,
+          "reel_type": "highlight_reel",
+          "cover_media": {
+            "crop_rect": null,
+            "cropped_image_version": {
+              "height": 150,
+              "width": 150,
+              "url": "https://cdn.example/highlight-cover.jpg"
+            }
+          },
+          "user": {
+            "pk": 787132
+          }
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "highlightItems": {
+    "status": "success",
+    "data": {
+      "items": [
+        {
+          "pk": 4012120567117354500,
+          "id": "4012120567117354624_787132",
+          "media_type": 2,
+          "product_type": "story",
+          "taken_at": 1792502070,
+          "video_duration": 9.909,
+          "image_versions2": {
+            "candidates": [
+              {
+                "url": "https://cdn.example/hl0-image.jpg",
+                "width": 640,
+                "height": 1136
+              }
+            ]
+          },
+          "video_versions": [
+            {
+              "url": "https://cdn.example/hl0-video.mp4",
+              "width": 720,
+              "height": 1280,
+              "type": 101
+            }
+          ],
+          "highlights_info": {
+            "added_to": [
+              {
+                "reel_id": "highlight:18023864549864045",
+                "title": "BOTW 2027"
+              }
+            ]
+          }
+        },
+        {
+          "pk": 4014319186821535000,
+          "id": "4014319186821535382_787132",
+          "media_type": 2,
+          "product_type": "story",
+          "taken_at": 1792764168,
+          "video_duration": 11.578,
+          "image_versions2": {
+            "candidates": [
+              {
+                "url": "https://cdn.example/hl1-image.jpg",
+                "width": 640,
+                "height": 1136
+              }
+            ]
+          },
+          "video_versions": [
+            {
+              "url": "https://cdn.example/hl1-video.mp4",
+              "width": 720,
+              "height": 1280,
+              "type": 101
+            }
+          ],
+          "highlights_info": {
+            "added_to": [
+              {
+                "reel_id": "highlight:18023864549864045",
+                "title": "BOTW 2027"
+              }
+            ]
+          }
+        }
+      ],
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "posts": {
+    "status": "success",
+    "data": {
+      "feed": {
+        "profile_grid_items": [
+          {
+            "__is_XDTProfileGridItemDict": true,
+            "item_type": "media",
+            "media": {
+              "pk": "4024784204432119856",
+              "id": "4024784204432119856_787132",
+              "product_type": "clips",
+              "taken_at": 1794063602,
+              "media_type": 2,
+              "timeline_pinned_user_ids": [
+                "1029649300",
+                "787132"
+              ],
+              "image_versions2": {
+                "candidates": [
+                  {
+                    "url": "https://cdn.example/grid-4024784204432119856-image.jpg",
+                    "width": 412,
+                    "height": 732
+                  }
+                ]
+              },
+              "video_versions": [
+                {
+                  "url": "https://cdn.example/grid-4024784204432119856-video.mp4",
+                  "width": 720,
+                  "height": 1280,
+                  "type": 101
+                }
+              ],
+              "carouselMedia": null
+            }
+          },
+          {
+            "__is_XDTProfileGridItemDict": true,
+            "item_type": "media",
+            "media": {
+              "pk": "4025285530610309571",
+              "id": "4025285530610309571_787132",
+              "product_type": "carousel_container",
+              "taken_at": 1794139200,
+              "media_type": 8,
+              "timeline_pinned_user_ids": [],
+              "image_versions2": {
+                "candidates": [
+                  {
+                    "url": "https://cdn.example/grid-4025285530610309571-image.jpg",
+                    "width": 1179,
+                    "height": 785
+                  }
+                ]
+              },
+              "carouselMedia": [
+                {
+                  "pk": "4025285468358473149",
+                  "media_type": 1,
+                  "image_versions2": {
+                    "candidates": [
+                      {
+                        "url": "https://cdn.example/grid-4025285530610309571-child0-image.jpg",
+                        "width": 1179,
+                        "height": 785
+                      }
+                    ]
+                  }
+                },
+                {
+                  "pk": "4025285471168639397",
+                  "media_type": 1
+                }
+              ]
+            }
+          },
+          {
+            "__is_XDTProfileGridItemDict": true,
+            "item_type": "media",
+            "media": {
+              "pk": "4026746099520184790",
+              "id": "4026746099520184790_787132",
+              "product_type": "feed",
+              "taken_at": 1794265201,
+              "media_type": 1,
+              "timeline_pinned_user_ids": [],
+              "image_versions2": {
+                "candidates": [
+                  {
+                    "url": "https://cdn.example/grid-4026746099520184790-image.jpg",
+                    "width": 1179,
+                    "height": 899
+                  }
+                ]
+              },
+              "carouselMedia": null
+            }
+          }
+        ],
+        "num_results": 3,
+        "next_max_id": "4025373921246423567",
+        "more_available": true
+      },
+      "posts": {
+        "4025373921246423567_787132": {
+          "pk": "4025373921246423567",
+          "id": "4025373921246423567_787132",
+          "code": "DfdAEEIA6oP",
+          "product_type": "clips",
+          "media_type": 2,
+          "taken_at": 1794082167,
+          "like_count": 19643,
+          "comment_count": 79,
+          "caption": {
+            "pk": "18078720578449482",
+            "text": "The ancient Egyptians didn't perfect their pyramid designs overnight. Pharaoh Sneferu experimented with new ways of buil",
+            "created_at": 1794082166
+          },
+          "video_duration": 84.522
+        },
+        "4024784204432119856_787132": {
+          "pk": "4024784204432119856",
+          "id": "4024784204432119856_787132",
+          "code": "Dfa5-jix5gw",
+          "product_type": "clips",
+          "media_type": 2,
+          "taken_at": 1794063602,
+          "like_count": 119620,
+          "comment_count": 441,
+          "caption": {
+            "pk": "18121891846987462",
+            "text": "From harsh conditions to rival predators, these wolves face danger at every turn. But one of their greatest struggles ma",
+            "created_at": 1794063603
+          },
+          "video_duration": 42.602
+        },
+        "4025285530610309571_787132": {
+          "pk": "4025285530610309571",
+          "id": "4025285530610309571_787132",
+          "code": "Dfcr9z7jBnD",
+          "product_type": "carousel_container",
+          "media_type": 8,
+          "taken_at": 1794139200,
+          "like_count": 202648,
+          "comment_count": 276,
+          "caption": {
+            "pk": "18004000916801603",
+            "text": "Photos by @joelsartore | Japanese dwarf flying squirrels are quite small. They measure around eight inches in length (no",
+            "created_at": 1794139203
+          },
+          "video_duration": null,
+          "carousel_media": [
+            {
+              "pk": "4025285468358473149",
+              "media_type": 1,
+              "video_duration": null,
+              "image_versions2": {
+                "candidates": [
+                  {
+                    "url": "https://cdn.example/meta-4025285530610309571-child0-image.jpg",
+                    "width": 1179,
+                    "height": 785
+                  }
+                ]
+              }
+            },
+            {
+              "pk": "4025285471168639397",
+              "media_type": 1,
+              "video_duration": null,
+              "image_versions2": {
+                "candidates": [
+                  {
+                    "url": "https://cdn.example/meta-4025285530610309571-child1-image.jpg",
+                    "width": 1179,
+                    "height": 785
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "4026746099520184790_787132": {
+          "pk": "4026746099520184790",
+          "id": "4026746099520184790_787132",
+          "code": "Dfh4D4ulyHW",
+          "product_type": "feed",
+          "media_type": 1,
+          "taken_at": 1794265201,
+          "like_count": 29681,
+          "comment_count": 77,
+          "caption": {
+            "pk": "18454822582130794",
+            "text": "Photographer and National Geographic Explorer Morgan Heim (@moheim) captured conservationist Matt Trevelyan walking thro",
+            "created_at": 1794265202
+          },
+          "video_duration": null
+        }
+      },
+      "next_cursor": "opaque",
+      "has_more": true
+    }
+  },
+  "post": {
+    "status": "success",
+    "data": {
+      "pk": 4025373921246423600,
+      "id": "4025373921246423567_787132",
+      "code": "DfdAEEIA6oP",
+      "product_type": "clips",
+      "media_type": 2,
+      "taken_at": 1794082167,
+      "like_count": 19643,
+      "comment_count": 79,
+      "video_duration": 84.52200317382812,
+      "caption": {
+        "text": "The ancient Egyptians didn't perfect their pyramid designs overnight. Pharaoh Sneferu experimented with new ways of buil"
+      },
+      "image_versions2": {
+        "candidates": [
+          {
+            "url": "https://cdn.example/post-image.jpg",
+            "width": 412,
+            "height": 732
+          }
+        ]
+      },
+      "video_versions": [
+        {
+          "url": "https://cdn.example/post-video.mp4",
+          "width": 720,
+          "height": 1280,
+          "type": 101
+        }
+      ]
+    }
+  },
+  "errors": {
+    "profileNotFound": {
+      "status": "client_error",
+      "error_code": "profile_not_found",
+      "detail": "Profile not found or unavailable"
+    },
+    "postNotFound": {
+      "status": "client_error",
+      "error_code": "not_found",
+      "detail": "Media 29280546148745320025 not found or unavailable"
+    },
+    "unauthorized": {
+      "status": "client_error",
+      "error_code": "unauthorized",
+      "detail": "Invalid API key"
+    }
+  }
+}

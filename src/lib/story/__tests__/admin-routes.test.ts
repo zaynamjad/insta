@@ -127,6 +127,30 @@ describe("API key management", () => {
     expect(await getAllApiKeys("hikerapi")).toEqual(["h1-new"]);
   });
 
+  it("moving a key up or down changes which one is used first, and applies on this instance at once", async () => {
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r1-secret", "r2-secret"]);
+
+    const down = await keysPost(form("/admin/api-management/keys", { intent: "move_down", provider: "rocketapi", id: "r1" }));
+    expect(location(down).searchParams.get("notice")).toMatch(/Key order saved: "r1" is now #2/);
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r2-secret", "r1-secret"]);
+
+    await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "r1" }));
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r1-secret", "r2-secret"]);
+    // Only the order changed: every key keeps its id, label and secret.
+    const written = patches().at(-1)!.value as { id: string; label: string; key: string }[];
+    expect(written.map((k) => [k.id, k.label, k.key])).toEqual([["r1", "r1", "r1-secret"], ["r2", "r2", "r2-secret"]]);
+  });
+
+  it("can't move the first key up, the last key down, or a key that no longer exists — and writes nothing", async () => {
+    const top = await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "r1" }));
+    expect(location(top).searchParams.get("error")).toMatch(/already at the end/);
+    const bottom = await keysPost(form("/admin/api-management/keys", { intent: "move_down", provider: "rocketapi", id: "r2" }));
+    expect(location(bottom).searchParams.get("error")).toMatch(/already at the end/);
+    const gone = await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "zzz" }));
+    expect(location(gone).searchParams.get("error")).toMatch(/no longer exists/);
+    expect(patches()).toEqual([]);
+  });
+
   it("if the current list can't be read, nothing is written (other keys can't be wiped)", async () => {
     gc.fail = true;
     const res = await keysPost(form("/admin/api-management/keys", { intent: "add", provider: "hikerapi", key: "x" }));
@@ -153,6 +177,7 @@ describe("API key management", () => {
 describe("provider settings", () => {
   const order = (o: Record<string, number>, extra: Record<string, string> = {}) =>
     form("/admin/api-management/settings", {
+      priority_herascrape: "4", // last unless a test says otherwise
       ...Object.fromEntries(Object.entries(o).map(([id, rank]) => [`priority_${id}`, String(rank)])),
       maxProviders: "2",
       enabled_hikerapi: "on",
@@ -161,30 +186,34 @@ describe("provider settings", () => {
       ...extra,
     });
 
-  it("saves a three-provider order and applies it on this instance immediately", async () => {
+  it("saves a four-provider order and applies it on this instance immediately", async () => {
     await getProviderSettings();
     const res = await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }));
     expect(location(res).searchParams.get("notice")).toMatch(/Provider order saved/);
     expect(patches()[0]).toMatchObject({
       key: "apiProviderSettings",
-      value: { order: ["rocketapi", "hikerapi", "scrapecreators"], maxProviders: 2, enabled: { scrapecreators: true, hikerapi: true, rocketapi: true } },
+      value: {
+        order: ["rocketapi", "hikerapi", "scrapecreators", "herascrape"],
+        maxProviders: 2,
+        enabled: { scrapecreators: true, hikerapi: true, rocketapi: true, herascrape: false },
+      },
     });
-    expect((await getProviderSettings()).order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
+    expect((await getProviderSettings()).order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
   });
 
   it("ignores fields for removed providers", async () => {
-    await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { priority_tikhub: "4", enabled_tikhub: "on", priority_instaloader: "5" }));
+    await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { priority_tikhub: "5", enabled_tikhub: "on", priority_instaloader: "6" }));
     const saved = patches()[0].value as { order: string[]; enabled: Record<string, boolean> };
-    expect(saved.order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
-    expect(Object.keys(saved.enabled).sort()).toEqual(["hikerapi", "rocketapi", "scrapecreators"]);
+    expect(saved.order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
+    expect(Object.keys(saved.enabled).sort()).toEqual(["herascrape", "hikerapi", "rocketapi", "scrapecreators"]);
   });
 
-  it("rejects priorities outside 1–3, duplicates and a depth above 3", async () => {
-    expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 4 }))).searchParams.get("error")).toMatch(/1 to 3/);
+  it("rejects priorities outside 1–4, duplicates and a depth above 4", async () => {
+    expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 5 }))).searchParams.get("error")).toMatch(/1 to 4/);
     expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 1, scrapecreators: 2 }))).searchParams.get("error")).toMatch(/own priority/);
     expect(
-      location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { maxProviders: "4" }))).searchParams.get("error"),
-    ).toMatch(/between 1 and 3/);
+      location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { maxProviders: "5" }))).searchParams.get("error"),
+    ).toMatch(/between 1 and 4/);
     expect(patches()).toEqual([]);
   });
 
@@ -196,6 +225,7 @@ describe("provider settings", () => {
         priority_hikerapi: "1",
         priority_rocketapi: "2",
         priority_scrapecreators: "3",
+        priority_herascrape: "4",
         maxProviders: "1",
         enabled_hikerapi: "on", // the only enabled provider, which no longer has a key
       }),

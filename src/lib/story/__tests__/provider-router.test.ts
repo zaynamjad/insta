@@ -58,7 +58,7 @@ function setup(
   configured = cfg("hikerapi", "scrapecreators"),
 ) {
   const records: ProviderAttemptRecord[] = [];
-  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client() };
+  const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client(), herascrape: client() };
   const router = new RoutedStoryProvider(
     {
       settings: { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, maxProviders: 2, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled }, ...over },
@@ -187,7 +187,7 @@ describe("RoutedStoryProvider — default (Scrape Creators for data, HikerAPI fo
   const route = (hiker: StoryProvider, sc: StoryProvider) =>
     new RoutedStoryProvider(
       { settings: DEFAULT_PROVIDER_SETTINGS, configured: cfg("hikerapi", "scrapecreators") },
-      { hikerapi: hiker, scrapecreators: sc, rocketapi: client() },
+      { hikerapi: hiker, scrapecreators: sc, rocketapi: client(), herascrape: client() },
       async () => {},
     );
 
@@ -233,7 +233,7 @@ describe("RoutedStoryProvider — concurrency and consistency", () => {
   it("keeps the configuration it was created with, even if settings change afterwards", async () => {
     const hiker = client();
     const sc = client();
-    const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client() };
+    const clients: RouteClients = { hikerapi: hiker, scrapecreators: sc, rocketapi: client(), herascrape: client() };
     const base: ApiProviderSettings = { ...DEFAULT_PROVIDER_SETTINGS, order: hikerFirst, enabled: { ...DEFAULT_PROVIDER_SETTINGS.enabled } };
     const router = new RoutedStoryProvider({ settings: base, configured: cfg("hikerapi", "scrapecreators") }, clients, async () => {});
     const fresh = new RoutedStoryProvider(

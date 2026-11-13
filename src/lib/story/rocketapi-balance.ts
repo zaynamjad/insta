@@ -8,6 +8,8 @@ export type RocketBalanceResult =
       summary: string;
       /** Requests/credits left when the account reports a figure for it, else null. */
       remaining: number | null;
+      /** The key's total allowance when the account reports one (what a progress bar is measured against), else null. */
+      limit?: number | null;
     }
   | { status: "invalid" } // the key itself was rejected (401/403)
   | { status: "error"; message: string };
@@ -31,6 +33,13 @@ function numericFields(body: unknown): Record<string, number> {
   };
   walk(body, "", 0);
   return out;
+}
+
+/** The key's total allowance: the rate-limit header when sent, else whatever the usage body calls limit / quota / total. */
+export function rocketLimitOf(body: unknown, headers: Pick<Headers, "get">): number | null {
+  const headerLimit = num(headers.get("x-ratelimit-requests-limit"));
+  if (headerLimit !== null) return headerLimit;
+  return Object.entries(numericFields(body)).find(([k]) => /limit|quota|total/.test(k))?.[1] ?? null;
 }
 
 /** `YYYY-MM-DD` (UTC) from a unix timestamp in seconds or milliseconds, or null when it isn't one. */
@@ -113,7 +122,7 @@ export async function getRocketBalance(key: string): Promise<RocketBalanceResult
         : { status: "error", message: message.slice(0, 120) || "RocketAPI reported an error." };
     }
     const { summary, remaining } = summarizeRocketUsage(body, res.headers);
-    return { status: "ok", summary, remaining };
+    return { status: "ok", summary, remaining, limit: rocketLimitOf(body, res.headers) };
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === "AbortError";
     return { status: "error", message: isTimeout ? "Timed out." : "Failed to reach RocketAPI." };

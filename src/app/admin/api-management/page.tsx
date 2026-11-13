@@ -5,6 +5,7 @@ import { storedKeysFrom, type ApiProviderId, type StoredApiKey } from "@/lib/sto
 import { getKeyBalance, type KeyBalanceResult } from "@/lib/story/hikerapi-balance";
 import { getScrapeCreatorsBalance, type ScrapeCreatorsBalanceResult } from "@/lib/story/scrapecreators-balance";
 import { getRocketBalance, type RocketBalanceResult } from "@/lib/story/rocketapi-balance";
+import { getHerascrapeBalance, type HerascrapeBalanceResult } from "@/lib/story/herascrape-balance";
 import { getConfigItems, readConfigItemsFresh, type ConfigItems } from "@/lib/story/provider-config";
 import {
   providerSettingsFrom,
@@ -23,7 +24,10 @@ import { getKeyIssue, type KeyIssue } from "@/lib/story/key-health";
 import { getRetiredKeys, type RetiredKey } from "@/lib/story/key-retirement";
 import { getMonthlyUsage, type MonthlyUsage } from "@/lib/story/usage";
 import { describeRoles } from "@/lib/story/provider-order";
+import { creditTone, fractionOf, keyRoles, percentOf, rateTone, trafficShare, type KeyRole } from "@/lib/story/dashboard-math";
+import { notePeak } from "@/lib/story/key-peak";
 import { ProviderOrder, type ProviderRow } from "./ProviderOrder";
+import { Bar, Kpi, PROVIDER_FILL, StackedBar } from "./ui";
 
 // Belt and suspenders alongside the robots.txt disallow and the proxy's
 // i18n-middleware exclusion: this page lists and edits paid API
@@ -42,9 +46,27 @@ function maskKey(key: string): string {
 interface BalanceLabel {
   text: string;
   tone: "ok" | "warn" | "bad";
+  /** What is left on the key, as a number (requests, credits or dollars), when the provider reported it. */
+  value?: number | null;
+  /** The key's total allowance when the provider reports one (RocketAPI); otherwise the highest amount seen is used. */
+  total?: number | null;
 }
 
-const TEXT_TONE = { ok: "text-foreground/70", warn: "text-amber-500", bad: "text-red-500" } as const;
+/** How full a key's bar is, and what it is measured against. */
+interface Meter {
+  fraction: number;
+  basis: "limit" | "peak";
+}
+
+async function meterFor(provider: ApiProviderId, key: string, label: BalanceLabel): Promise<Meter | null> {
+  if (label.value == null) return null;
+  const hasLimit = label.total != null && label.total > 0;
+  const total = hasLimit ? (label.total as number) : await notePeak(provider, key, label.value);
+  const fraction = label.value <= 0 ? 0 : fractionOf(label.value, total);
+  return fraction === null ? null : { fraction, basis: hasLimit ? "limit" : "peak" };
+}
+
+const TEXT_TONE_KEY = { ok: "text-foreground/70", warn: "text-amber-500", bad: "text-red-500" } as const;
 
 function hikerLabel(r: KeyBalanceResult): BalanceLabel {
   if (r.status === "ok") {
@@ -52,6 +74,7 @@ function hikerLabel(r: KeyBalanceResult): BalanceLabel {
     return {
       text: `${amount.toFixed(2)} ${currency} · ${requests.toLocaleString()} requests left · ${rate}/s`,
       tone: requests <= 0 ? "bad" : "ok",
+      value: requests,
     };
   }
   if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
@@ -59,15 +82,21 @@ function hikerLabel(r: KeyBalanceResult): BalanceLabel {
 }
 
 function scrapeCreatorsLabel(r: ScrapeCreatorsBalanceResult): BalanceLabel {
-  if (r.status === "ok") return { text: `${r.credits.toLocaleString()} credits left`, tone: r.credits <= 0 ? "bad" : "ok" };
+  if (r.status === "ok") return { text: `${r.credits.toLocaleString()} credits left`, tone: r.credits <= 0 ? "bad" : "ok", value: r.credits };
   if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
   return { text: `Couldn't check credits (${r.message})`, tone: "warn" };
 }
 
 function rocketLabel(r: RocketBalanceResult): BalanceLabel {
-  if (r.status === "ok") return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "bad" : "ok" };
+  if (r.status === "ok") return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "bad" : "ok", value: r.remaining, total: r.limit ?? null };
   if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
   return { text: `Couldn't check usage (${r.message})`, tone: "warn" };
+}
+
+function herascrapeLabel(r: HerascrapeBalanceResult): BalanceLabel {
+  if (r.status === "ok") return { text: r.summary, tone: r.remaining !== null && r.remaining <= 0 ? "bad" : "ok", value: r.remaining };
+  if (r.status === "invalid") return { text: "Key rejected (invalid or revoked)", tone: "warn" };
+  return { text: `Couldn't check balance (${r.message})`, tone: "warn" };
 }
 
 async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<BalanceLabel[]> {
@@ -78,6 +107,8 @@ async function balanceLabels(id: ApiProviderId, keys: StoredApiKey[]): Promise<B
       return Promise.all(keys.map(async (k) => scrapeCreatorsLabel(await getScrapeCreatorsBalance(k.key))));
     case "rocketapi":
       return Promise.all(keys.map(async (k) => rocketLabel(await getRocketBalance(k.key))));
+    case "herascrape":
+      return Promise.all(keys.map(async (k) => herascrapeLabel(await getHerascrapeBalance(k.key))));
   }
 }
 
@@ -131,6 +162,10 @@ export default async function ApiManagementPage({
     Promise.all(ROUTE_PROVIDER_IDS.map((id) => isCircuitOpen(id))),
   ]);
   const balanceList = await Promise.all(PROVIDER_IDS.map((id, i) => balanceLabels(id, storedLists[i])));
+  // How full each key's bar is (needs the balance above).
+  const meterList = await Promise.all(
+    PROVIDER_IDS.map((id, i) => Promise.all(storedLists[i].map((k, j) => meterFor(id, k.key, balanceList[i][j])))),
+  );
   // Keys the router is currently skipping (out of credits / rejected), so the admin can see why a key isn't being used.
   const issueList = await Promise.all(
     PROVIDER_IDS.map((id, i) => Promise.all(storedLists[i].map((k) => getKeyIssue(id, k.key)))),
@@ -143,6 +178,21 @@ export default async function ApiManagementPage({
   const retiredRocket = await getRetiredKeys("rocketapi");
   const keyIssues = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, issueList[i]])) as Record<ApiProviderId, KeyIssueInfo[]>;
   const circuitOpen = Object.fromEntries(ROUTE_PROVIDER_IDS.map((id, i) => [id, circuitList[i]])) as Record<RouteProviderId, boolean>;
+  const meters = Object.fromEntries(PROVIDER_IDS.map((id, i) => [id, meterList[i]])) as Record<ApiProviderId, (Meter | null)[]>;
+  // Keys are used in list order, so which one is answering is decided by order and health. A key the router is
+  // skipping, or whose balance is already 0, can't answer.
+  const keyRoleMap = Object.fromEntries(
+    PROVIDER_IDS.map((id) => [id, keyRoles(keyIssues[id].map((issue, i) => issue ?? (balances[id][i]?.value === 0 ? "no credits" : null)))]),
+  ) as Record<ApiProviderId, KeyRole[]>;
+
+  const hits = usage?.cache.reduce((n, c) => n + c.hits, 0) ?? 0;
+  const lookups = usage?.cache.reduce((n, c) => n + c.hits + c.misses, 0) ?? 0;
+  const keysTotal = PROVIDER_IDS.reduce((n, id) => n + stored[id].length, 0);
+  const keysInRotation = PROVIDER_IDS.reduce((n, id) => n + keyRoleMap[id].filter((r) => r !== "skipped").length, 0);
+  const readyProviders = PROVIDER_IDS.filter((id) => stored[id].length > 0 && settings.enabled[id]).length;
+  const traffic = trafficShare(
+    PROVIDER_IDS.map((id) => ({ id, label: PROVIDER_LABELS[id], requests: stats[id]?.requests ?? 0 })),
+  );
 
   // One status per provider, shared by the order list and the provider cards.
   const statusOf = (id: RouteProviderId): Status =>
@@ -154,6 +204,9 @@ export default async function ApiManagementPage({
     const more = stored[id].length - 1;
     return more > 0 ? `${first.text} (+${more} more key${more > 1 ? "s" : ""})` : first.text;
   };
+
+  const totalRequests = PROVIDER_IDS.reduce((n, id) => n + (stats[id]?.requests ?? 0), 0);
+  const totalSuccesses = PROVIDER_IDS.reduce((n, id) => n + (stats[id]?.successes ?? 0), 0);
 
   const rows: ProviderRow[] = settings.order.map((id) => {
     const status = statusOf(id);
@@ -206,6 +259,18 @@ export default async function ApiManagementPage({
         </p>
       )}
 
+      <Overview
+        readyProviders={readyProviders}
+        providerCount={PROVIDER_IDS.length}
+        keysInRotation={keysInRotation}
+        keysTotal={keysTotal}
+        successes={totalSuccesses}
+        requests={totalRequests}
+        hits={hits}
+        lookups={usage ? lookups : null}
+        traffic={traffic}
+      />
+
       <section className="mt-6 rounded-2xl border border-border bg-surface-muted/40 p-5">
         <h2 className="text-lg font-bold tracking-tight">Provider order</h2>
         <p className="mb-4 mt-1 text-sm text-foreground/60">
@@ -226,6 +291,8 @@ export default async function ApiManagementPage({
             stats={stats[id]}
             stored={stored[id]}
             balances={balances[id]}
+            meters={meters[id]}
+            roles={keyRoleMap[id]}
             keyIssues={keyIssues[id]}
             retired={id === "rocketapi" ? retiredRocket : []}
           />
@@ -264,6 +331,90 @@ export default async function ApiManagementPage({
   );
 }
 
+function Overview({
+  readyProviders,
+  providerCount,
+  keysInRotation,
+  keysTotal,
+  successes,
+  requests,
+  hits,
+  lookups,
+  traffic,
+}: {
+  readyProviders: number;
+  providerCount: number;
+  keysInRotation: number;
+  keysTotal: number;
+  successes: number;
+  requests: number;
+  hits: number;
+  lookups: number | null;
+  traffic: { id: RouteProviderId; label: string; requests: number; share: number }[];
+}) {
+  const providerFraction = fractionOf(readyProviders, providerCount);
+  const keyFraction = fractionOf(keysInRotation, keysTotal);
+  const successRate = fractionOf(successes, requests);
+  const hitRate = lookups !== null ? fractionOf(hits, lookups) : null;
+  const skipped = keysTotal - keysInRotation;
+
+  return (
+    <section className="mt-6" aria-label="Overview">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi
+          label="Providers live"
+          value={`${readyProviders} / ${providerCount}`}
+          caption={readyProviders === 0 ? "No provider has a key and is switched on." : "Have a key and are switched on."}
+        >
+          <Bar fraction={providerFraction} tone={readyProviders >= 2 ? "ok" : readyProviders === 1 ? "warn" : "bad"} label="Providers live" />
+        </Kpi>
+        <Kpi
+          label="Keys in rotation"
+          value={`${keysInRotation} / ${keysTotal}`}
+          caption={skipped > 0 ? `${skipped} key${skipped > 1 ? "s are" : " is"} being skipped.` : "Every key is usable."}
+        >
+          <Bar fraction={keyFraction} tone={keyFraction === null ? "muted" : creditTone(keyFraction)} label="Keys in rotation" />
+        </Kpi>
+        <Kpi
+          label="Success rate"
+          value={successRate === null ? "—" : `${percentOf(successRate)}%`}
+          caption={requests > 0 ? `${successes.toLocaleString()} of ${requests.toLocaleString()} provider requests.` : "No requests yet."}
+        >
+          <Bar fraction={successRate} tone={successRate === null ? "muted" : rateTone(successRate)} label="Success rate" />
+        </Kpi>
+        <Kpi
+          label="Cache hit rate"
+          value={hitRate === null ? "—" : `${percentOf(hitRate)}%`}
+          caption={
+            lookups === null
+              ? "Needs Redis."
+              : lookups > 0
+                ? `${hits.toLocaleString()} of ${lookups.toLocaleString()} lookups served from cache.`
+                : "No lookups yet."
+          }
+        >
+          <Bar fraction={hitRate} tone="accent" label="Cache hit rate" />
+        </Kpi>
+      </div>
+
+      <div className="mt-3 rounded-2xl border border-border bg-surface p-4">
+        <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-foreground/40">Traffic by provider</h2>
+        <StackedBar
+          label="Traffic by provider"
+          emptyText="No provider requests recorded yet."
+          parts={traffic.map((t) => ({
+            id: t.id,
+            label: t.label,
+            share: t.share,
+            fill: PROVIDER_FILL[t.id],
+            detail: `${t.requests.toLocaleString()} · ${percentOf(t.share)}%`,
+          }))}
+        />
+      </div>
+    </section>
+  );
+}
+
 function UsageSection({
   usage,
   circuitOpen,
@@ -277,33 +428,35 @@ function UsageSection({
   const limit = config.hiker.monthlyUnitLimit;
   const units = usage?.hiker.unitsTotal ?? 0;
   const rocket = usage?.paid.find((p) => p.provider === "rocketapi");
-  const hits = usage?.cache.reduce((n, c) => n + c.hits, 0) ?? 0;
-  const lookups = usage?.cache.reduce((n, c) => n + c.hits + c.misses, 0) ?? 0;
+  const unitFraction = fractionOf(units, limit);
+  const maxCalls = Math.max(
+    1,
+    ...(usage?.hiker.perEndpoint.map((e) => e.calls) ?? []),
+    ...(usage?.paid.flatMap((p) => p.perEndpoint.map((e) => e.calls)) ?? []),
+  );
   const paused = ROUTE_PROVIDER_IDS.filter((id) => circuitOpen[id] && settings.enabled[id]);
 
   return (
     <section className="mt-8 rounded-2xl border border-border bg-surface p-5">
       <h2 className="text-lg font-bold tracking-tight">Usage{usage ? ` · ${usage.month}` : ""}</h2>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
-        <Stat
-          label="HikerAPI billed units (est.)"
-          value={
-            usage
-              ? `${units.toLocaleString()}${limit > 0 ? ` / ${limit.toLocaleString()} (${Math.round((units / limit) * 100)}%)` : ""}`
-              : "n/a (needs Redis)"
-          }
-        />
+      <div className="mt-3">
+        <div className="mb-1 flex items-center justify-between text-xs">
+          <span className="text-foreground/50">HikerAPI billed units this month (est.)</span>
+          <span className="tabular-nums text-foreground/80">
+            {usage
+              ? `${units.toLocaleString()}${limit > 0 ? ` / ${limit.toLocaleString()}${unitFraction !== null ? ` (${percentOf(unitFraction)}%)` : ""}` : ""}`
+              : "n/a (needs Redis)"}
+          </span>
+        </div>
+        {/* Spending against a monthly cap: the fuller the bar, the worse it is. Without a cap there is nothing to measure against. */}
+        {usage && unitFraction !== null ? (
+          <Bar fraction={unitFraction} tone={creditTone(1 - unitFraction)} label="HikerAPI billed units against the monthly limit" />
+        ) : (
+          <p className="text-[11px] text-foreground/40">{usage ? "No monthly limit is set (HIKERAPI_MONTHLY_UNIT_LIMIT), so there is no bar." : ""}</p>
+        )}
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">
         <Stat label="RocketAPI" value={rocket ? `${rocket.callsTotal.toLocaleString()} calls` : "n/a"} />
-        <Stat
-          label="Cache hit rate"
-          value={
-            usage
-              ? lookups > 0
-                ? `${Math.round((hits / lookups) * 100)}% (${hits.toLocaleString()} / ${lookups.toLocaleString()})`
-                : "no lookups yet"
-              : "n/a"
-          }
-        />
         <Stat label="Shared cache" value={isSharedCacheAvailable() ? "Redis (shared)" : "Not configured — per instance only"} />
         <Stat label="Paused providers" value={paused.length ? paused.map((id) => PROVIDER_LABELS[id]).join(", ") : "none"} />
       </dl>
@@ -313,6 +466,27 @@ function UsageSection({
           {usage.hiker.alerts.map((a) => `${a.pct}% at ${new Date(a.at).toLocaleString()}`).join("; ")}
         </p>
       ) : null}
+
+      {usage && usage.cache.length > 0 && (
+        <div className="mt-5">
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-foreground/40">Cache hit rate by feature</h3>
+          <ul className="space-y-2">
+            {usage.cache.map((c) => {
+              const total = c.hits + c.misses;
+              const rate = fractionOf(c.hits, total);
+              return (
+                <li key={c.feature} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-xs">
+                  <span className="truncate text-foreground/70">{c.feature}</span>
+                  <Bar fraction={rate} tone="accent" size="sm" label={`${c.feature} cache hit rate`} />
+                  <span className="tabular-nums text-foreground/50">
+                    {rate === null ? "—" : `${percentOf(rate)}%`} · {total.toLocaleString()}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {usage && (usage.hiker.perEndpoint.length > 0 || usage.paid.some((p) => p.perEndpoint.length > 0)) && (
         <details className="mt-4">
@@ -333,7 +507,9 @@ function UsageSection({
                       HikerAPI · {e.endpoint}
                       {e.assumed ? " (price assumed: 1)" : ""}
                     </td>
-                    <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
+                    <td className="py-0.5 pr-4">
+                      <CallsCell calls={e.calls} max={maxCalls} />
+                    </td>
                     <td className="py-0.5">{e.units.toLocaleString()} units</td>
                   </tr>
                 ))}
@@ -343,7 +519,9 @@ function UsageSection({
                       <td className="py-0.5 pr-4">
                         {PROVIDER_LABELS[p.provider]} · {e.endpoint}
                       </td>
-                      <td className="py-0.5 pr-4">{e.calls.toLocaleString()}</td>
+                      <td className="py-0.5 pr-4">
+                        <CallsCell calls={e.calls} max={maxCalls} />
+                      </td>
                       <td className="py-0.5">—</td>
                     </tr>
                   )),
@@ -357,6 +535,23 @@ function UsageSection({
   );
 }
 
+function CallsCell({ calls, max }: { calls: number; max: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-14 shrink-0 tabular-nums">{calls.toLocaleString()}</span>
+      <div className="w-24">
+        <Bar fraction={fractionOf(calls, max)} tone="accent" size="sm" label="Calls compared with the busiest endpoint" />
+      </div>
+    </div>
+  );
+}
+
+const ROLE_PILL: Record<Exclude<KeyRole, "skipped">, { text: string; className: string }> = {
+  active: { text: "Active key", className: "bg-emerald-500/10 text-emerald-600" },
+  next: { text: "Next in line", className: "bg-sky-500/10 text-sky-600" },
+  standby: { text: "Standby", className: "bg-foreground/5 text-foreground/50" },
+};
+
 function ProviderCard({
   provider,
   role,
@@ -364,6 +559,8 @@ function ProviderCard({
   stats,
   stored,
   balances,
+  meters,
+  roles,
   keyIssues,
   retired,
 }: {
@@ -373,11 +570,14 @@ function ProviderCard({
   stats: ProviderStats | null;
   stored: StoredApiKey[];
   balances: BalanceLabel[];
+  meters: (Meter | null)[];
+  roles: KeyRole[];
   keyIssues: KeyIssueInfo[];
   retired: RetiredKey[];
 }) {
   const label = PROVIDER_LABELS[provider];
   const hasKeys = stored.length > 0;
+  const successRate = fractionOf(stats?.successes, stats?.requests);
   const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "never");
   const chip = {
     ok: "bg-emerald-500/10 text-emerald-600",
@@ -404,26 +604,66 @@ function ProviderCard({
         )}
       </div>
 
+      {stats && stats.requests > 0 && (
+        <div className="mt-3">
+          <div className="mb-1 flex items-center justify-between text-[11px] text-foreground/50">
+            <span>Success rate</span>
+            <span className="tabular-nums">
+              {successRate === null ? "—" : `${percentOf(successRate)}%`} · {stats.requests.toLocaleString()} requests
+            </span>
+          </div>
+          <Bar fraction={successRate} tone={successRate === null ? "muted" : rateTone(successRate)} size="sm" label={`${label} success rate`} />
+        </div>
+      )}
+
       {hasKeys ? (
-        <ul className="mt-3 space-y-1">
-          {balances.map((b, i) => (
-            <li key={stored[i].id} className={`text-xs ${TEXT_TONE[b.tone]}`}>
-              {stored.length > 1 ? `#${i + 1} ${stored[i].label}: ` : ""}
-              {b.text}
-              {keyIssues[i] && (
-                <span className="ml-2 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600">
-                  {keyIssues[i]!.issue === "out_of_credits" ? "Out of credits" : keyIssues[i]!.issue === "rejected" ? "Rejected" : "Failing"} — skipped
-                  {keyIssues[i]!.retryInS > 0 ? ` for ~${Math.ceil(keyIssues[i]!.retryInS / 60)} min` : ""}
-                </span>
-              )}
-              {keyIssues[i]?.detail && (
-                <span className="ml-2 text-[11px] text-foreground/50">
-                  {label} said: &ldquo;{keyIssues[i]!.detail}&rdquo;
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="mt-3 text-[11px] text-foreground/40">Keys are used top to bottom: #1 answers until it can&apos;t, then #2, and so on.</p>
+          <ul className="mt-2 space-y-2">
+            {balances.map((b, i) => {
+              const issue = keyIssues[i];
+              const meter = meters[i];
+              const pill = roles[i] === "skipped" ? null : ROLE_PILL[roles[i]];
+              return (
+                <li key={stored[i].id} className="rounded-xl border border-border bg-surface-muted/40 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-xs font-semibold tabular-nums text-foreground/40">#{i + 1}</span>
+                    <span className="min-w-0 truncate text-sm font-semibold">{stored[i].label}</span>
+                    {pill && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${pill.className}`}>{pill.text}</span>}
+                    {issue && (
+                      <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600">
+                        {issue.issue === "out_of_credits" ? "Out of credits" : issue.issue === "rejected" ? "Rejected" : "Failing"} — skipped
+                        {issue.retryInS > 0 ? ` for ~${Math.ceil(issue.retryInS / 60)} min` : ""}
+                      </span>
+                    )}
+                    {!issue && roles[i] === "skipped" && (
+                      <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-500">No credits left</span>
+                    )}
+                  </div>
+                  {meter && (
+                    <div className="mt-2">
+                      <Bar fraction={meter.fraction} tone={creditTone(meter.fraction)} label={`${label} key ${i + 1} credits left`} />
+                    </div>
+                  )}
+                  <p className={`mt-1.5 text-xs ${TEXT_TONE_KEY[b.tone]}`}>
+                    {b.text}
+                    {meter && (
+                      <span className="text-foreground/40">
+                        {" "}
+                        · {percentOf(meter.fraction)}% of {meter.basis === "limit" ? "its limit" : "the most seen"}
+                      </span>
+                    )}
+                  </p>
+                  {issue?.detail && (
+                    <p className="mt-1 text-[11px] text-foreground/50">
+                      {label} said: &ldquo;{issue.detail}&rdquo;
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       ) : (
         <p className="mt-3 text-xs text-foreground/50">No key yet — add one below to use {label}.</p>
       )}
@@ -444,7 +684,7 @@ function ProviderCard({
 
       <details className="mt-3" open={!hasKeys}>
         <summary className="cursor-pointer text-xs font-medium text-accent">
-          Keys ({stored.length}) — add, replace, remove
+          Keys ({stored.length}) — order, add, replace, remove
         </summary>
         <form action="/admin/api-management/keys" method="POST" className="mt-2 flex flex-col gap-2 sm:flex-row">
           <input type="hidden" name="intent" value="add" />
@@ -471,7 +711,7 @@ function ProviderCard({
         {hasKeys && (
           <ul className="mt-3 space-y-2">
             {stored.map((k, i) => (
-              <KeyRow key={k.id} provider={provider} index={i + 1} entry={k} />
+              <KeyRow key={k.id} provider={provider} index={i + 1} count={stored.length} entry={k} />
             ))}
           </ul>
         )}
@@ -493,6 +733,12 @@ function ProviderCard({
           <Stat label="Last error" value={stats?.lastError ? `${stats.lastError} (${when(stats.lastErrorAt)})` : "none"} />
         </dl>
         {!stats && <p className="mt-2 text-xs text-foreground/40">Statistics need Redis, which isn&apos;t configured.</p>}
+        {provider === "herascrape" && (
+          <p className="mt-2 text-xs text-foreground/40">
+            Herascrape is billed in USD per request (about $0.0004; unknown profiles and posts are free), so the balance above
+            is money, not a request count.
+          </p>
+        )}
         {provider === "rocketapi" && (
           <p className="mt-2 text-xs text-foreground/40">
             RocketAPI publishes no per-request price, so spend isn&apos;t estimated. Failed requests are not charged.
@@ -512,7 +758,46 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function KeyRow({ provider, index, entry }: { provider: ApiProviderId; index: number; entry: StoredApiKey }) {
+function MoveButton({
+  provider,
+  id,
+  direction,
+  disabled,
+}: {
+  provider: ApiProviderId;
+  id: string;
+  direction: "up" | "down";
+  disabled: boolean;
+}) {
+  return (
+    <form action="/admin/api-management/keys" method="POST">
+      <input type="hidden" name="intent" value={direction === "up" ? "move_up" : "move_down"} />
+      <input type="hidden" name="provider" value={provider} />
+      <input type="hidden" name="id" value={id} />
+      <button
+        type="submit"
+        disabled={disabled}
+        aria-label={direction === "up" ? "Use this key earlier" : "Use this key later"}
+        title={direction === "up" ? "Use this key earlier" : "Use this key later"}
+        className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-xs text-foreground/70 hover:bg-surface disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+      >
+        {direction === "up" ? "▲" : "▼"}
+      </button>
+    </form>
+  );
+}
+
+function KeyRow({
+  provider,
+  index,
+  count,
+  entry,
+}: {
+  provider: ApiProviderId;
+  index: number;
+  count: number;
+  entry: StoredApiKey;
+}) {
   return (
     <li className="rounded-xl border border-border bg-surface-muted/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -521,14 +806,18 @@ function KeyRow({ provider, index, entry }: { provider: ApiProviderId; index: nu
           <span className="text-sm font-semibold">{entry.label}</span>
           <code className="ml-2 break-all text-xs text-foreground/50">{maskKey(entry.key)}</code>
         </div>
-        <form action="/admin/api-management/keys" method="POST">
-          <input type="hidden" name="intent" value="remove" />
-          <input type="hidden" name="provider" value={provider} />
-          <input type="hidden" name="id" value={entry.id} />
-          <button type="submit" className="text-xs font-medium text-red-500 hover:underline">
-            Remove
-          </button>
-        </form>
+        <div className="flex items-center gap-1.5">
+          <MoveButton provider={provider} id={entry.id} direction="up" disabled={index === 1} />
+          <MoveButton provider={provider} id={entry.id} direction="down" disabled={index === count} />
+          <form action="/admin/api-management/keys" method="POST" className="ml-1">
+            <input type="hidden" name="intent" value="remove" />
+            <input type="hidden" name="provider" value={provider} />
+            <input type="hidden" name="id" value={entry.id} />
+            <button type="submit" className="text-xs font-medium text-red-500 hover:underline">
+              Remove
+            </button>
+          </form>
+        </div>
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-xs font-medium text-accent">Replace this key</summary>

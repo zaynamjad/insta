@@ -8,6 +8,7 @@ import { getHybridConfig } from "./hybrid-config";
 import { RoutedStoryProvider, type RoutingSnapshot, type RouteClients } from "./provider-router";
 import { keyValues, storedKeysFrom } from "./key-store";
 import { providerSettingsFrom, PROVIDER_IDS } from "./provider-settings";
+import { HerascrapeStoryProvider } from "./herascrape-provider";
 import { getConfigItems } from "./provider-config";
 
 export type { StoryProvider } from "./provider";
@@ -55,6 +56,9 @@ export async function getProvider(): Promise<StoryProvider> {
     // Extra allowance per additional key, so skipping an exhausted RocketAPI key never costs the budget a good one needs.
     rocketapi: new RocketApiStoryProvider(
       new CallBudget(budgetForKeys(config.maxCallsPerRequest, keyLists[PROVIDER_IDS.indexOf("rocketapi")].length), "RocketAPI"),
+    ),
+    herascrape: new HerascrapeStoryProvider(
+      new CallBudget(budgetForKeys(config.maxCallsPerRequest, keyLists[PROVIDER_IDS.indexOf("herascrape")].length), "Herascrape"),
     ),
   };
 
