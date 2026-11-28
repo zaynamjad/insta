@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 // next-intl's navigation helpers need Next's runtime, which a plain Node test doesn't have. They only turn a path into
@@ -9,12 +11,21 @@ vi.mock("@/i18n/navigation", () => ({
 import { GET } from "@/app/sitemap.xml/route";
 
 describe("GET /sitemap.xml", () => {
-  it("is plain XML with no XSLT stylesheet (browsers are removing XSLT support)", async () => {
+  it("is XML styled with a plain CSS stylesheet, never XSLT (browsers are removing XSLT support)", async () => {
     const res = GET();
     const xml = await res.text();
     expect(res.headers.get("content-type")).toMatch(/^application\/xml/);
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
-    expect(xml).not.toMatch(/xml-stylesheet|\.xsl/i);
+    expect(xml).toContain('<?xml-stylesheet type="text/css" href="/sitemap.css"?>');
+    expect(xml).not.toMatch(/text\/xsl|\.xsl/i);
+  });
+
+  it("the stylesheet it links to exists and styles the sitemap's elements", () => {
+    const css = readFileSync(path.resolve(__dirname, "../../../../public/sitemap.css"), "utf8");
+    for (const selector of ["urlset", "url", "loc", "lastmod", "changefreq", "priority", "link"]) {
+      expect(css).toMatch(new RegExp(String.raw`(^|\n|,\s*)${selector}\s*[,{]`));
+    }
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/xsl/i); // the comments may explain why it isn't XSLT
   });
 
   it("still lists every page with its language alternates", async () => {
