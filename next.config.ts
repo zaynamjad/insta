@@ -4,6 +4,11 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
+  // Opt-in: `NEXT_BUILD_CPUS=3 npm run deploy` builds the ~750 static pages with fewer workers, for a machine that is
+  // short of memory (the default, CPU count - 1, ran out of memory with only ~1 GB free). Unset, nothing changes.
+  experimental: {
+    ...(Number(process.env.NEXT_BUILD_CPUS) > 0 ? { cpus: Number(process.env.NEXT_BUILD_CPUS) } : {}),
+  },
   trailingSlash: true,
   images: {
     // Next.js 15 changed this default from "inline" to "attachment", which
