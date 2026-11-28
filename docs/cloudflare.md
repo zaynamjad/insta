@@ -39,7 +39,6 @@ Build variables (Settings → Build → *Variables and secrets*) — inlined int
 | Name | Notes |
 |---|---|
 | `NEXT_PUBLIC_SITE_URL` | e.g. `https://instaviewstories.com` |
-| `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | reCAPTCHA Enterprise site key |
 
 Runtime variables and secrets (Worker → Settings → *Variables and secrets*):
 
@@ -47,7 +46,6 @@ Runtime variables and secrets (Worker → Settings → *Variables and secrets*):
 |---|---|
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis, **read-write** token (or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Besides the cache it holds the admin configuration (provider keys and order) in the `app-config` hash — without Redis the admin page cannot save anything |
 | `ADMIN_DASHBOARD_PASSWORD` | `/admin/api-management` login |
-| `RECAPTCHA_PROJECT_ID`, `RECAPTCHA_API_KEY` | reCAPTCHA Enterprise verification |
 | *(optional)* `SCRAPFLY_API_KEY` | public-web fallback |
 | *(optional)* `CACHE_TTL_*`, `HIKERAPI_MAX_CALLS_PER_REQUEST`, `PROVIDER_MAX_CALLS_PER_REQUEST`, `KEY_COOLDOWN_S`, `BREAKER_*` | see `docs/hybrid-backend.md` |
 
@@ -138,7 +136,7 @@ node scripts/populate-featured-profiles.mjs --only fcbarcelona   # fetches its r
 `instaviewstories.com` and `www.instaviewstories.com` are attached to the Worker as Custom Domains by the `routes` in
 `wrangler.jsonc` (the zone must be on the same Cloudflare account; at the registrar the nameservers point to Cloudflare,
 and the email-forwarding MX/SPF records are kept in Cloudflare DNS). `src/proxy.ts` redirects `www` to the apex. The
-`workers.dev` URL is switched off on purpose: search is only accepted from the real domain (origin check and reCAPTCHA),
+`workers.dev` URL is switched off on purpose: search is only accepted from the real domain (origin check),
 and the admin page lives at `https://instaviewstories.com/admin/api-management/`. Turn on **SSL/TLS → Edge Certificates → Always Use HTTPS**: in a local test the
 http→https redirect from `proxy.ts` kept its `http://` scheme, which would loop if plain-HTTP requests reached the Worker.
 

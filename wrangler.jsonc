@@ -36,7 +36,7 @@
     { "pattern": "instaviewstories.com", "custom_domain": true },
     { "pattern": "www.instaviewstories.com", "custom_domain": true }
   ],
-  // The workers.dev URL is off: search only works on the real domain (origin check + reCAPTCHA), so it would just
+  // The workers.dev URL is off: search only works on the real domain (origin check), so it would just
   // be a second, non-working copy of the site and admin page.
   "workers_dev": false,
   "preview_urls": false,
