@@ -6,7 +6,7 @@ import { SITE_URL } from "@/lib/site";
  * sets it itself; the first entry of `x-forwarded-for` is whatever the client chose to send (Cloudflare only appends
  * to it), so trusting that would let a script get a fresh limit on every request.
  */
-export function getClientIp(req: NextRequest): string {
+export function getClientIp(req: { headers: { get(name: string): string | null } }): string {
   const connecting = req.headers.get("cf-connecting-ip");
   if (connecting) return connecting.trim();
   const forwardedFor = req.headers.get("x-forwarded-for");

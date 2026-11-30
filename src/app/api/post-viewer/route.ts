@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lookupPostByShortcode } from "@/lib/story/post-lookup";
 import { extractPostShortcode } from "@/lib/story/post-url";
-import { checkClientRateLimit } from "@/lib/story/rate-limit";
+import { checkVisitorLimit } from "@/lib/story/visitor-limit";
 import { getClientIp, isCrossSiteRequest } from "@/lib/story/request-guards";
 import type { PostLookupResult, PostsErrorCode } from "@/types/post";
 
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  const rateLimit = checkClientRateLimit(ip);
+  const rateLimit = await checkVisitorLimit(ip);
   if (!rateLimit.allowed) {
     return jsonError(
       429,

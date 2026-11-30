@@ -14,10 +14,26 @@ export interface D1Like {
   prepare(sql: string): D1Statement;
 }
 
+/** Cloudflare's Workers rate limiting binding: counts calls per key and says whether this one is still allowed. */
+export interface RateLimitBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 declare global {
   interface CloudflareEnv {
     /** The D1 database (see wrangler.jsonc and migrations/). */
     DB?: D1Like;
+    /** Per-visitor limit for the lookups that spend provider credits (see wrangler.jsonc `ratelimits`). */
+    SEARCH_LIMITER?: RateLimitBinding;
+  }
+}
+
+/** The `SEARCH_LIMITER` binding, or null outside the deployed Worker or when it isn't configured. */
+export function getSearchLimiter(): RateLimitBinding | null {
+  try {
+    return getCloudflareContext().env.SEARCH_LIMITER ?? null;
+  } catch {
+    return null;
   }
 }
 
