@@ -10,7 +10,7 @@ import { CONTACT_EMAIL } from "@/lib/site";
 
 type Props = PageProps<"/[locale]/privacy-policy">;
 
-const LAST_UPDATED = "August 25, 2026";
+const LAST_UPDATED = "December 1, 2026";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
@@ -84,6 +84,24 @@ export default async function PrivacyPolicyPage({ params }: Props) {
         </section>
 
         <section>
+          <h2 className="text-xl font-bold text-foreground">{t("searchTitle")}</h2>
+          <p className="mt-2">{t("searchText1")}</p>
+          <p className="mt-2">{t("searchText2")}</p>
+          <p className="mt-2">{t("searchText3")}</p>
+          <p className="mt-2">{t("searchText4")}</p>
+          <p className="mt-2">{t("searchText5")}</p>
+        </section>
+
+        <section id="browser-extension" className="scroll-mt-24">
+          <h2 className="text-xl font-bold text-foreground">{t("extensionTitle")}</h2>
+          <p className="mt-2">{t("extensionText1")}</p>
+          <p className="mt-2">{t("extensionText2")}</p>
+          <p className="mt-2">{t("extensionText3")}</p>
+          <p className="mt-2">{t("extensionText4")}</p>
+          <p className="mt-2">{t("extensionText5")}</p>
+        </section>
+
+        <section>
           <h2 className="text-xl font-bold text-foreground">{t("useTitle")}</h2>
           <p className="mt-2">{t("useIntro")}</p>
           <ul className="mt-2 list-disc space-y-1.5 pl-5">
@@ -108,6 +126,15 @@ export default async function PrivacyPolicyPage({ params }: Props) {
           <p className="mt-2">{t("thirdPartyText1")}</p>
           <p className="mt-2">{t("thirdPartyText2")}</p>
           <p className="mt-2">{t("thirdPartyText3")}</p>
+          <p className="mt-2">{t("servicesIntro")}</p>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5">
+            <li>{t("servicesItem1")}</li>
+            <li>{t("servicesItem2")}</li>
+            <li>{t("servicesItem3")}</li>
+            <li>{t("servicesItem4")}</li>
+            <li>{t("servicesItem5")}</li>
+          </ul>
+          <p className="mt-2">{t("servicesStorage")}</p>
         </section>
 
         <section>

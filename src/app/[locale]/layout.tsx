@@ -1,4 +1,5 @@
 import Script from "next/script";
+import { CAPTURE_DEEP_LINK_SCRIPT } from "@/lib/story/deep-link";
 import { hasLocale } from "next-intl";
 import { NextIntlClientProvider } from "next-intl";
 import { setRequestLocale } from "next-intl/server";
@@ -27,6 +28,9 @@ export default async function LocaleLayout({
 
   return (
     <>
+      {/* Takes a `#q=` search out of the address before the analytics scripts below can read it. It has to be a
+          plain inline script and stay above them (see lib/story/deep-link.ts). */}
+      <script dangerouslySetInnerHTML={{ __html: CAPTURE_DEEP_LINK_SCRIPT }} />
       <Script
         src="https://analytics.ahrefs.com/analytics.js"
         data-key="PksriBtd52QeXCL7W9mNvw"

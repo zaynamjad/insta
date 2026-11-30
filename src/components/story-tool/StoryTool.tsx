@@ -6,7 +6,7 @@ import { Link } from "@/i18n/navigation";
 import { validateUsername } from "@/lib/story/validation";
 import { extractPostShortcode, extractHighlightUrl } from "@/lib/story/post-url";
 import { errorMessageKey } from "@/lib/story/error-messages";
-import { readDeepLinkQuery } from "@/lib/story/deep-link";
+import { takeDeepLinkQuery } from "@/lib/story/deep-link";
 import type { StoryLookupResult } from "@/types/story";
 import type { PostLookupResult } from "@/types/post";
 import type { HighlightItemsLookupResult } from "@/types/highlight";
@@ -149,13 +149,12 @@ export function StoryTool({
   }, [runSearch]);
 
   // A search passed in the address (`/#q=<username or link>`, how the browser extension opens the site) runs once on
-  // arrival. The hash is then removed, so reloading or sharing the page doesn't repeat it. Deferred a tick so the
-  // state updates don't happen synchronously inside the effect.
+  // arrival and is no longer in the address, so reloading or sharing the page doesn't repeat it. Deferred a tick so
+  // the state updates don't happen synchronously inside the effect.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const query = readDeepLinkQuery(window.location.hash);
+      const query = takeDeepLinkQuery(window);
       if (!query) return;
-      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       setInput(query);
       runSearch(query);
     }, 0);
