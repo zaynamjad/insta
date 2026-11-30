@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>InstaView Stories</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../icons/icon48.png" alt="" width="32" height="32" />
+      <div>
+        <h1 data-i18n="brand">InstaView Stories</h1>
+        <p data-i18n="tagline">View public stories anonymously</p>
+      </div>
+    </header>
+
+    <main>
+      <button id="current" type="button" class="current" hidden></button>
+
+      <form id="search" novalidate>
+        <label for="query" data-i18n="inputLabel">Username or Instagram link</label>
+        <input id="query" name="query" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" />
+        <p id="error" class="error" role="alert" data-i18n="inputError" hidden>Enter a username or an Instagram link.</p>
+        <button type="submit" class="primary" data-i18n="viewButton">View stories</button>
+      </form>
+    </main>
+
+    <footer data-i18n="footer">Public accounts only. No Instagram login. Not affiliated with Instagram.</footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
