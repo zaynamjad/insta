@@ -30,7 +30,7 @@ No host permissions, no content scripts, no remote code, nothing stored, no anal
 2. **Load unpacked** → choose this `extension` folder.
 3. After changing a file, press the reload arrow on the extension's card.
 
-The search link only runs by itself once the website with `#q=` support is deployed.
+The search link relies on the website's `#q=` support (`src/lib/story/deep-link.ts`), which has to be deployed.
 
 ## Package for the Chrome Web Store
 
@@ -38,7 +38,10 @@ From the project folder (PowerShell). Zip the folder's contents, without this RE
 
 ```powershell
 New-Item -ItemType Directory -Force dist | Out-Null
-Compress-Archive -Force -DestinationPath dist\instaview-stories-1.0.0.zip -Path extension\manifest.json, extension\src, extension\popup, extension\icons, extension\_locales
+& "$env:SystemRoot\System32\tar.exe" -a -cf dist\instaview-stories-1.0.0.zip -C extension manifest.json src popup icons _locales
 ```
+
+Use this `tar`, not `Compress-Archive`: Windows PowerShell 5.1 writes the paths inside the zip with backslashes,
+which the store can reject (for example "`_locales` subtree is missing").
 
 Raise `version` in `manifest.json` for every upload. Tests: `npx vitest run src/lib/story/__tests__/extension.test.ts`.
