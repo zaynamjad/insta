@@ -9,6 +9,7 @@ import type { HighlightMeta } from "@/types/highlight";
 import { validateUsername } from "./validation";
 import { checkOutboundRateLimit } from "./rate-limit";
 import { getAllHikerApiKeys } from "./key-store";
+import { markKeyUnavailable, usableKeys } from "./key-health";
 
 const HIKERAPI_BASE = "https://api.hikerapi.com";
 const FETCH_TIMEOUT_MS = 15_000;
@@ -406,17 +407,23 @@ export class HikerApiStoryProvider implements StoryProvider {
   }
 
   /**
-   * Tries each configured HikerAPI key in order and returns the first
-   * response that's either a success or a genuine 404 — neither of which
-   * a different key would change, since both reflect the requested
-   * resource rather than the account making the request. Anything else
-   * (401 bad key, 403 blocked, 429 rate-limited, a 5xx on HikerAPI's
-   * side, or the request failing/timing out outright) is treated as
-   * "this key isn't working right now" and moves on to the next one;
-   * only once every configured key has failed does this throw.
+   * Uses the HikerAPI keys strictly in the order they are listed in the dashboard (key 1 answers until it can't, then
+   * key 2, and so on) and returns the first response that's either a success or a genuine 404 — neither of which
+   * a different key would change, since both reflect the requested resource rather than the account making the
+   * request. Anything else (401 bad key, 403 blocked, 402 out of funds, 429 rate-limited, a 5xx on HikerAPI's
+   * side, or the request failing/timing out outright) is treated as "this key isn't working right now" and moves
+   * on to the next one; only once every configured key has failed does this throw.
+   *
+   * A key HikerAPI rejects (401/403) or says is out of funds (402) is remembered (see key-health), so the following
+   * lookups skip it instead of spending a call on it first; it is tried again after the cooldown, or at once when
+   * "Test connection" finds it working. A rate limit or an outage marks nothing.
    */
   private async request(path: string): Promise<Response> {
-    const keys = await getAllHikerApiKeys();
+    const all = await getAllHikerApiKeys();
+    const keys = await usableKeys("hikerapi", all);
+    if (keys.length === 0) {
+      throw new ProviderError("Every HikerAPI key is out of funds or was rejected.", "UPSTREAM_ERROR", `keys=${all.length}`, true);
+    }
     let lastError: ProviderError | null = null;
 
     for (let i = 0; i < keys.length; i++) {
@@ -430,6 +437,9 @@ export class HikerApiStoryProvider implements StoryProvider {
 
       if (res.ok || res.status === 404) return res;
 
+      if (res.status === 401 || res.status === 403 || res.status === 402) {
+        await markKeyUnavailable("hikerapi", keys[i], res.status === 402 ? "out_of_credits" : "rejected", `HTTP ${res.status}`);
+      }
       lastError = new ProviderError(
         res.status === 401
           ? "HikerAPI rejected the access key."

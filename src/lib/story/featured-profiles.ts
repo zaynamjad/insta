@@ -16,6 +16,11 @@ export interface FeaturedProfile {
   profile: Profile | null;
 }
 
+/**
+ * The built-in list, used when Cloudflare D1 has no featured accounts (or isn't reachable, e.g. plain `next dev`), and
+ * the source of the seed rows in migrations/0001_featured_profiles.sql (a test keeps the two in step). Once the
+ * migration has run, D1 is the list that counts: add, remove or reorder accounts there.
+ */
 const FEATURED_META: FeaturedProfileMeta[] = [
   { username: "natgeo", displayName: "National Geographic", category: "Magazine and media brand", country: "United States", fallbackFollowers: "270M" },
   { username: "nike", displayName: "Nike", category: "Sportswear multinational", country: "United States", fallbackFollowers: "305M" },
@@ -41,27 +46,36 @@ const FEATURED_META: FeaturedProfileMeta[] = [
 
 export { FEATURED_META };
 
+/** Where an account's logo is served from (the image itself lives in D1, see `featured-profiles-store`). */
+export function featuredLogoPath(username: string): string {
+  return `/api/featured-logo/${encodeURIComponent(username)}/`;
+}
+
 /**
- * Real profile data (name, follower count, a permanently-hosted logo) for
- * the static featured-account list — populated once via a one-off admin
- * script (`scripts/populate-featured-profiles.mjs`), never by the app
- * itself. No TTL, no live HikerAPI fallback: an account the store doesn't
- * have data for yet just shows `meta` (name/category/fallback follower
- * count, initials in place of a logo) until the next deliberate
- * population run, rather than ever triggering a request on a page view.
+ * The carousel's accounts, in order, from Cloudflare D1. An account with real data stored (name, follower count, a
+ * logo) comes back with a `profile`; one without just shows its `meta` (name, rounded follower count, initials in
+ * place of a logo) until the next deliberate population run (`scripts/populate-featured-profiles.mjs`). Never
+ * triggers a provider request on a page view, and falls back to the built-in list when D1 can't be read.
  */
 export async function getFeaturedProfiles(): Promise<FeaturedProfile[]> {
   const stored = await getStoredFeaturedProfiles();
-  const byUsername = new Map(stored.map((p) => [p.username, p]));
+  if (stored.length === 0) return FEATURED_META.map((meta) => ({ meta, profile: null }));
 
-  return FEATURED_META.map((meta) => {
-    const s = byUsername.get(meta.username);
-    if (!s) return { meta, profile: null };
+  return stored.map((s) => {
+    const meta: FeaturedProfileMeta = {
+      username: s.username,
+      displayName: s.displayName,
+      category: s.category,
+      country: s.country,
+      fallbackFollowers: s.fallbackFollowers,
+    };
+    if (s.fullName === null && s.followers === null && !s.hasLogo) return { meta, profile: null };
 
+    const logo = s.hasLogo ? featuredLogoPath(s.username) : null;
     const profile: Profile = {
       username: s.username,
-      profileImage: s.logoUrl,
-      profileImageHd: s.logoUrl,
+      profileImage: logo,
+      profileImageHd: logo,
       fullName: s.fullName,
       bio: null,
       followers: s.followers,
@@ -70,7 +84,7 @@ export async function getFeaturedProfiles(): Promise<FeaturedProfile[]> {
       isVerified: s.isVerified,
       isPublic: true,
       stories: [],
-      category: s.category,
+      category: s.profileCategory ?? s.category,
       externalUrl: null,
     };
     return { meta, profile };

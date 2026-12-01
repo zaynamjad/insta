@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Must be the same as the Worker's name in the Cloudflare dashboard (Workers Builds checks it).
+  "name": "instaviewstories",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  // nodejs_compat: node:crypto etc., Node.js middleware (src/proxy.ts) and process.env populated from the
+  // Worker's variables/secrets. global_fetch_strictly_public: fetch() to public URLs, as in Next.js.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Self reference, used by OpenNext for internal requests.
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "instaviewstories"
+    }
+  ],
+  // next/image optimization (Header, Footer, home page, featured carousel).
+  "images": {
+    "binding": "IMAGES"
+  },
+  // D1: the home page's featured accounts and their logos (see migrations/). Read in code through the `DB` binding.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "instaviewstories",
+      "database_id": "1f80b6a0-f91a-4f7e-8bcc-8132b4ae58ea",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per-visitor limit for the lookups that spend provider credits: 20 a minute per IP, counted per Cloudflare
+  // location (see src/lib/story/visitor-limit.ts). namespace_id only has to be unique within the account.
+  "ratelimits": [
+    { "name": "SEARCH_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+  ],
+  // Custom domains (the zone must be on this Cloudflare account). src/proxy.ts redirects www to the apex.
+  "routes": [
+    { "pattern": "instaviewstories.com", "custom_domain": true },
+    { "pattern": "www.instaviewstories.com", "custom_domain": true }
+  ],
+  // The workers.dev URL is off: search only works on the real domain (origin check), so it would just
+  // be a second, non-working copy of the site and admin page.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  }
+}

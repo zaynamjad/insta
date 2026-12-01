@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StoryPeek</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../icons/icon48.png" alt="" width="32" height="32" />
+      <div>
+        <h1 data-i18n="brand">StoryPeek</h1>
+        <p data-i18n="tagline">View public stories anonymously</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="anonymous">
+        <div class="anonymous-row">
+          <div>
+            <h2 id="anonymous-title" data-i18n="anonymousTitle">Anonymous viewing on Instagram</h2>
+            <p id="anonymous-state" class="state" aria-live="polite"></p>
+          </div>
+          <button id="anonymous" type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="anonymous-title" aria-describedby="anonymous-hint" disabled></button>
+        </div>
+        <p id="anonymous-hint" class="hint" data-i18n="anonymousHint">While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open.</p>
+      </section>
+
+      <button id="current" type="button" class="current" hidden></button>
+
+      <form id="search" novalidate>
+        <label for="query" data-i18n="inputLabel">Username or Instagram link</label>
+        <input id="query" name="query" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" />
+        <p id="error" class="error" role="alert" data-i18n="inputError" hidden>Enter a username or an Instagram link.</p>
+        <button type="submit" class="primary" data-i18n="viewButton">View stories</button>
+      </form>
+    </main>
+
+    <footer data-i18n="footer">Search covers public accounts only. Never asks for your password. Not affiliated with Instagram.</footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

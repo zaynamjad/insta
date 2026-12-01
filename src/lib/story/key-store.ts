@@ -1,25 +1,21 @@
-import { writeGlobalConfigItem } from "@/lib/global-config-write";
-import { CONFIG_ITEMS, getConfigItems, readConfigItemsFresh } from "./provider-config";
+import { CONFIG_ITEMS, getConfigItems, readConfigItemsFresh, writeConfigItem } from "./provider-config";
 
 /**
- * Admin-dashboard-managed API keys, stored in Vercel Global Config
- * (store id `ecfg_j1zztto7tbn1hvnlbsmas3qqrzhc`, slug `hikerapi-keys`,
- * project env var `GLOBAL_CONFIG`). Global Config was chosen over a full
- * database because this is exactly its intended shape: a small, read-very-
- * often / written-rarely piece of app config (comparable to a feature
- * flag), with no redeploy needed when the admin dashboard adds or replaces
- * a key.
+ * Admin-dashboard-managed API keys, stored in the app's Upstash Redis (one
+ * hash, see `config-store`): a small, read-very-often / written-rarely piece
+ * of app config, with no redeploy needed when the admin dashboard adds or
+ * replaces a key.
  *
  * Reads go through `provider-config`'s short-lived in-memory snapshot (one
- * `getAll` for every provider's keys and the routing settings), so calling
- * these helpers repeatedly within a request costs no extra Global Config
- * reads. Paths that modify the list read it fresh instead.
+ * `hmget` for every provider's keys and the routing settings), so calling
+ * these helpers repeatedly within a request costs no extra Redis reads.
+ * Paths that modify the list read it fresh instead.
  *
  * Holds keys for every supported provider, each under its own item. The
  * original HikerAPI item (`hikerApiKeys`) is untouched, and every function
  * defaults to HikerAPI so pre-existing callers behave exactly as before.
  */
-export type ApiProviderId = "hikerapi" | "scrapecreators" | "rocketapi";
+export type ApiProviderId = "hikerapi" | "scrapecreators" | "rocketapi" | "herascrape";
 
 export interface StoredApiKey {
   id: string;
@@ -35,6 +31,7 @@ const STORE_KEYS: Record<ApiProviderId, string> = {
   hikerapi: CONFIG_ITEMS.hikerapi,
   scrapecreators: CONFIG_ITEMS.scrapecreators,
   rocketapi: CONFIG_ITEMS.rocketapi,
+  herascrape: CONFIG_ITEMS.herascrape,
 };
 
 function isStoredKey(value: unknown): value is StoredApiKey {
@@ -59,7 +56,7 @@ export function storedKeysFrom(items: Readonly<Record<string, unknown>>, provide
 
 /**
  * Keys added through the admin dashboard, from the cached config snapshot.
- * Never throws — a Global Config outage degrades to the last good snapshot,
+ * Never throws — a Redis outage degrades to the last good snapshot,
  * or to "no keys" (lookups then fail with a configuration error) rather than
  * crashing the request.
  */
@@ -68,7 +65,7 @@ export async function getStoredKeys(provider: ApiProviderId = "hikerapi"): Promi
 }
 
 /**
- * The current key list straight from Global Config, bypassing every cache —
+ * The current key list straight from Redis, bypassing the in-memory snapshot —
  * for read-modify-write paths (add / replace / remove, automatic retirement).
  * Throws when the read fails, so a caller can never write back a list it
  * failed to read and wipe the other keys.
@@ -94,15 +91,10 @@ export function getAllHikerApiKeys(): Promise<string[]> {
   return getAllApiKeys("hikerapi");
 }
 
-/**
- * Overwrites a provider's dashboard-managed key list. Writes go through the
- * Vercel REST API (Global Config's own SDK/read-token is read-only), so this
- * needs `VERCEL_API_TOKEN` — a dedicated token stored only for this write
- * path, never sent to the client.
- */
+/** Overwrites a provider's dashboard-managed key list (throws if it could not be stored). */
 export async function writeStoredKeys(
   keys: StoredApiKey[],
   provider: ApiProviderId = "hikerapi",
 ): Promise<void> {
-  await writeGlobalConfigItem(STORE_KEYS[provider], keys);
+  await writeConfigItem(STORE_KEYS[provider], keys);
 }

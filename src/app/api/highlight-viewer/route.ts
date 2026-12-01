@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lookupHighlightItems } from "@/lib/story/highlight-lookup";
 import { extractHighlightUrl } from "@/lib/story/post-url";
-import { checkClientRateLimit } from "@/lib/story/rate-limit";
+import { checkVisitorLimit } from "@/lib/story/visitor-limit";
 import { getClientIp, isCrossSiteRequest } from "@/lib/story/request-guards";
-import { verifySearchRequest } from "@/lib/story/recaptcha";
 import type { HighlightItemsLookupResult, HighlightsErrorCode } from "@/types/highlight";
 
 export const runtime = "nodejs";
@@ -31,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  const rateLimit = checkClientRateLimit(ip);
+  const rateLimit = await checkVisitorLimit(ip);
   if (!rateLimit.allowed) {
     return jsonError(
       429,
@@ -60,10 +59,6 @@ export async function POST(req: NextRequest) {
   const highlightUrl = extractHighlightUrl(urlInput);
   if (!highlightUrl) {
     return jsonError(400, "INVALID_REQUEST", "That doesn't look like an Instagram highlight link.");
-  }
-
-  if (!(await verifySearchRequest(body, ip))) {
-    return jsonError(403, "INVALID_REQUEST", "Verification failed. Please try again.");
   }
 
   const result = await lookupHighlightItems(highlightUrl);

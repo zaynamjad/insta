@@ -34,17 +34,19 @@ yarn-error.log*
 .env*
 !.env.example
 
-# vercel
+# leftover local Vercel project link (the app no longer uses Vercel)
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
-.vercel
-
 .docs
 
-.vercel
+# cloudflare (opennext / wrangler)
+.open-next
+.wrangler
+.dev.vars
 
-.vercel
+# packaged browser extension
+/dist

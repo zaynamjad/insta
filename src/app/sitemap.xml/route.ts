@@ -29,8 +29,10 @@ function escapeXml(unsafe: string): string {
 export function GET() {
   const now = new Date().toISOString();
 
+  // The stylesheet is plain CSS (public/sitemap.css), only there so a person opening this in a browser sees a readable
+  // list. It must not be XSLT: browsers are removing that (Chrome warns about it on the page). Search engines ignore it.
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-  xml += `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n`;
+  xml += `<?xml-stylesheet type="text/css" href="/sitemap.css"?>\n`;
   xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n`;
 
   for (const route of ROUTES) {

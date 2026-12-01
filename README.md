@@ -17,7 +17,7 @@ depends on a licensed vendor rather than direct scraping — see below.
 
 - Next.js 16 (App Router) + TypeScript
 - Tailwind CSS v4
-- Vercel (Fluid Compute / Node.js runtime)
+- Cloudflare Workers via OpenNext (Node.js runtime) — see `docs/cloudflare.md`
 - No scraping libraries, no headless browser, no bot-account automation —
   Story retrieval goes through a licensed data vendor (HikerAPI), never a
   logged-in scraper this project runs itself.
@@ -99,7 +99,7 @@ Protections in place:
 - Per-IP client rate limit and a separate, shared outbound rate limit
   capping total requests regardless of who triggered them
   (`src/lib/story/rate-limit.ts`) — both in-memory/per-instance; swap for
-  a shared store (e.g. Upstash Redis via the Vercel Marketplace) once
+  a shared store (e.g. Upstash Redis) once
   traffic outgrows a single warm instance.
 - 10-minute in-memory response cache (`src/lib/story/cache.ts`) to avoid
   re-fetching for repeat lookups.
@@ -153,7 +153,7 @@ Creators**. They're managed together at `/admin/api-management` (the old
 which one is Primary (the other automatically becomes the Fallback), turn
 automatic failover on or off, enable/disable each provider, test a
 provider's connection, and see usage and recent fallback history. Settings
-live in Global Config and apply to the next request — no redeploy.
+live in Redis (the `app-config` hash) and apply within a minute — no redeploy.
 
 Failover only happens for retryable failures (timeouts, network errors,
 HTTP 429/402/5xx); invalid usernames, not-found and bad-credential errors
@@ -164,10 +164,10 @@ runs the provider-routing tests (mocked — no credits spent).
 
 ## Deploying
 
+The app is deployed to Cloudflare Workers from GitHub with the OpenNext adapter. Build and deploy commands,
+the variables to set and the one-time configuration move are in [`docs/cloudflare.md`](docs/cloudflare.md).
+
 ```bash
-npm i -g vercel   # if not already installed
-vercel link
-vercel env add HIKERAPI_KEY production
-vercel env add NEXT_PUBLIC_SITE_URL production
-vercel deploy --prod
+npm run preview   # build and run the Worker locally (needs .dev.vars)
+npm run deploy    # build and deploy from this machine
 ```

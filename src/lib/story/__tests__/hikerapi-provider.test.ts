@@ -8,6 +8,7 @@ vi.mock("../rate-limit", () => ({ checkOutboundRateLimit: () => ({ allowed: true
 
 import { HikerApiStoryProvider } from "../hikerapi-provider";
 import { CallBudget } from "../call-budget";
+import { resetKeyHealthForTests } from "../key-health";
 import { getMonthlyUsage, hikerUnitsFor, isBilled } from "../usage";
 
 const json = (body: unknown, status = 200) =>
@@ -15,6 +16,7 @@ const json = (body: unknown, status = 200) =>
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+  resetKeyHealthForTests();
   redis = new FakeRedis();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);

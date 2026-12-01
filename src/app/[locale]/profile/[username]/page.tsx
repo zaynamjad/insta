@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { lookupStory } from "@/lib/story/lookup";
+import { lookupProfileForPage } from "@/lib/story/profile-page-lookup";
 import { validateUsername } from "@/lib/story/validation";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { getOgLocale } from "@/i18n/locales";
@@ -28,9 +29,10 @@ const NOINDEX_PROFILE_PAGES = true;
 
 /**
  * `generateMetadata` and the page both need the lookup; React's `cache` runs it
- * once per request instead of twice (halving the work for every profile view).
+ * once per request instead of twice (halving the work for every profile view),
+ * and counts it once against the visitor's rate limit.
  */
-const lookupProfile = cache((username: string) => lookupStory(username));
+const lookupProfile = cache(async (username: string) => lookupProfileForPage(username, await headers()));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, username } = await params;

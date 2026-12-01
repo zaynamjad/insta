@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lookupStory } from "@/lib/story/lookup";
 import { validateUsername } from "@/lib/story/validation";
-import { checkClientRateLimit } from "@/lib/story/rate-limit";
+import { checkVisitorLimit } from "@/lib/story/visitor-limit";
 import { getClientIp, isCrossSiteRequest } from "@/lib/story/request-guards";
-import { verifySearchRequest } from "@/lib/story/recaptcha";
 import type { StoryLookupResult, StoryErrorCode } from "@/types/story";
 
 export const runtime = "nodejs";
 
-const MAX_BODY_BYTES = 4_000; // username plus a reCAPTCHA token, which can run a few hundred bytes
+const MAX_BODY_BYTES = 4_000;
 
 function jsonError(
   status: number,
@@ -31,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  const rateLimit = checkClientRateLimit(ip);
+  const rateLimit = await checkVisitorLimit(ip);
   if (!rateLimit.allowed) {
     return jsonError(
       429,
@@ -56,10 +55,6 @@ export async function POST(req: NextRequest) {
   const { valid, error } = validateUsername(usernameInput);
   if (!valid) {
     return jsonError(400, "INVALID_USERNAME", error ?? "Invalid username.");
-  }
-
-  if (!(await verifySearchRequest(body, ip))) {
-    return jsonError(403, "INVALID_REQUEST", "Verification failed. Please try again.");
   }
 
   const result = await lookupStory(usernameInput);

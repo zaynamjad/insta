@@ -7,6 +7,7 @@ import type { Story } from "@/types/story";
 import { validateUsername } from "./validation";
 import { checkOutboundRateLimit } from "./rate-limit";
 import { getAllApiKeys } from "./key-store";
+import { markKeyUnavailable, usableKeys } from "./key-health";
 import { recordCredits } from "./provider-stats";
 
 const SCRAPECREATORS_BASE = "https://api.scrapecreators.com";
@@ -302,14 +303,26 @@ export class ScrapeCreatorsStoryProvider implements StoryProvider {
   }
 
   /**
-   * Tries each configured key in order, returning the first success or a
-   * genuine 404. 401/403 (a bad key) and 402/429/5xx (credits, rate limit,
-   * outage) move on to the next key; any other 4xx is a problem with the
-   * request itself, so retrying it elsewhere can't help and it throws
-   * immediately.
+   * Uses the keys strictly in the order they are listed in the dashboard: key 1 answers every lookup until it can't,
+   * then key 2, and so on - returning the first success or a genuine 404. 401/403 (a bad key) and 402/429/5xx
+   * (credits, rate limit, outage) move on to the next key; any other 4xx is a problem with the request itself, so
+   * retrying it elsewhere can't help and it throws immediately.
+   *
+   * A key that is out of credits (402) or rejected (401/403) is remembered (see key-health), so the following lookups
+   * go straight to the next key instead of spending a call on a dead one first; it is tried again after the cooldown,
+   * or at once when "Test connection" finds it working. A rate limit or an outage marks nothing.
    */
   private async request(path: string): Promise<Response> {
-    const keys = await getAllApiKeys("scrapecreators");
+    const all = await getAllApiKeys("scrapecreators");
+    const keys = await usableKeys("scrapecreators", all);
+    if (keys.length === 0) {
+      throw new ProviderError(
+        "Every Scrape Creators key is out of credits or was rejected.",
+        "UPSTREAM_ERROR",
+        `keys=${all.length}`,
+        true,
+      );
+    }
     let lastError: ProviderError | null = null;
 
     for (let i = 0; i < keys.length; i++) {
@@ -335,6 +348,9 @@ export class ScrapeCreatorsStoryProvider implements StoryProvider {
       // *input* is excluded, and that's validated before any request is sent.
       const keyProblem = res.status === 401 || res.status === 403;
       const transient = res.status === 402 || res.status === 429 || res.status >= 500;
+      if (keyProblem || res.status === 402) {
+        await markKeyUnavailable("scrapecreators", keys[i], keyProblem ? "rejected" : "out_of_credits", `HTTP ${res.status}`);
+      }
       if (!keyProblem && !transient) {
         throw new ProviderError(
           "Scrape Creators rejected the request.",

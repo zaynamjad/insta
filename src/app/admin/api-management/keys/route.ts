@@ -48,6 +48,19 @@ export async function POST(req: NextRequest) {
 
       const next = current.map((k) => (k.id === id ? { ...k, label: label || k.label, key } : k));
       await writeStoredKeys(next, provider);
+    } else if (intent === "move_up" || intent === "move_down") {
+      // Keys are used in list order, so this is how the dashboard decides which one answers first.
+      const id = String(form.get("id") ?? "");
+      const from = current.findIndex((k) => k.id === id);
+      const to = intent === "move_up" ? from - 1 : from + 1;
+      if (from === -1) return redirectWithError(req, "That key no longer exists.");
+      if (to < 0 || to >= current.length) return redirectWithError(req, "That key is already at the end of the list.");
+      const next = [...current];
+      [next[from], next[to]] = [next[to], next[from]];
+      await writeStoredKeys(next, provider);
+      const done = new URL("/admin/api-management", req.url);
+      done.searchParams.set("notice", `Key order saved: "${current[from].label}" is now #${to + 1}. ${propagationNotice()}`);
+      return NextResponse.redirect(done, 303);
     } else if (intent === "remove") {
       const id = String(form.get("id") ?? "");
       const next = current.filter((k) => k.id !== id);

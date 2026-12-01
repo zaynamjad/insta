@@ -1,0 +1,30 @@
+{
+  "name": { "message": "StoryPeek: Anonymous Story Viewer & Downloader" },
+  "shortName": { "message": "StoryPeek" },
+  "brand": { "message": "StoryPeek" },
+  "description": { "message": "View and download stories, posts and reels for Instagram, anonymously." },
+  "tagline": { "message": "View public stories anonymously" },
+  "inputLabel": { "message": "Username or Instagram link" },
+  "inputError": { "message": "Enter a username or an Instagram link." },
+  "viewButton": { "message": "View stories" },
+  "viewCurrent": {
+    "message": "View $TARGET$ from this tab",
+    "placeholders": { "target": { "content": "$1" } }
+  },
+  "menuLink": { "message": "View this link anonymously" },
+  "menuPage": { "message": "View this page anonymously" },
+  "anonymousTitle": { "message": "Anonymous viewing on Instagram" },
+  "anonymousHint": {
+    "message": "While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open."
+  },
+  "download": { "message": "Download" },
+  "downloadHint": { "message": "Save this photo or video" },
+  "downloadSaving": { "message": "Saving…" },
+  "downloadSaved": { "message": "Saved" },
+  "downloadOpened": { "message": "Opened in a new tab" },
+  "downloadFailed": { "message": "Couldn't download" },
+  "downloadMissing": { "message": "File not found" },
+  "enabled": { "message": "Enabled" },
+  "disabled": { "message": "Disabled" },
+  "footer": { "message": "Search covers public accounts only. Never asks for your password. Not affiliated with Instagram." }
+}

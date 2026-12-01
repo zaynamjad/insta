@@ -1,0 +1,143 @@
+/*
+ * Makes /sitemap.xml readable when a person opens it in a browser. It is linked from the sitemap with a CSS
+ * `<?xml-stylesheet?>` line — plain CSS, not XSLT, so it keeps working when browsers drop XSLT. Search engines read the
+ * XML itself and ignore this file.
+ *
+ * Element names are matched without a namespace on purpose: the sitemap's own elements (urlset, url, loc, lastmod,
+ * changefreq, priority) are in the sitemaps.org namespace and `link` is the XHTML alternate-language link.
+ */
+
+urlset {
+  display: block;
+  box-sizing: border-box;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 32px 20px 56px;
+  background: #f7f5fb;
+  color: #14121a;
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  counter-reset: row;
+}
+
+urlset::before {
+  content: "Sitemap";
+  display: block;
+  margin: 0 0 4px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+urlset::after {
+  content: "XML sitemap for Google, Bing and other search engines: every page, with when it last changed, how often it changes and its priority. The links to each page's other-language versions are in the file but not shown here.";
+  display: block;
+  margin: 24px 0 0;
+  max-width: 62ch;
+  color: #6b6578;
+  font-size: 12px;
+}
+
+url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #e7e3ee;
+  border-radius: 12px;
+  background: #ffffff;
+  counter-increment: row;
+}
+
+url::before {
+  content: counter(row);
+  min-width: 2.4em;
+  color: #9b94ab;
+  font-size: 12px;
+  text-align: right;
+}
+
+loc {
+  display: block;
+  flex: 1 1 340px;
+  min-width: 0;
+  color: #6d28d9;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+lastmod {
+  display: block;
+  color: #6b6578;
+  font-size: 12px;
+}
+
+lastmod::before {
+  content: "Updated ";
+}
+
+changefreq,
+priority {
+  display: block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+priority {
+  background: #f1efe9;
+  color: #5b5648;
+}
+
+priority::before {
+  content: "Priority ";
+  font-weight: 500;
+}
+
+/* The XHTML alternate-language links: 100+ per page, only useful to search engines. */
+link {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  urlset {
+    background: #100d17;
+    color: #f4f2f8;
+  }
+  urlset::after,
+  lastmod {
+    color: #a29bb3;
+  }
+  url {
+    border-color: #2a2435;
+    background: #16131d;
+  }
+  url::before {
+    color: #6f6881;
+  }
+  loc {
+    color: #b79cff;
+  }
+  changefreq {
+    background: #2a2140;
+    color: #c4b0ff;
+  }
+  priority {
+    background: #26221f;
+    color: #cfc8b8;
+  }
+}
+
+@media (max-width: 520px) {
+  urlset {
+    padding: 20px 12px 40px;
+  }
+  url::before {
+    min-width: 0;
+  }
+}

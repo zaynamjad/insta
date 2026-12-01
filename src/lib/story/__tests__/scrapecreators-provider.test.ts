@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScrapeCreatorsStoryProvider } from "../scrapecreators-provider";
 import { recordCredits } from "../provider-stats";
+import { resetKeyHealthForTests } from "../key-health";
 
 vi.mock("../key-store", () => ({ getAllApiKeys: vi.fn(async () => ["sc_key_1", "sc_key_2"]) }));
 vi.mock("../provider-stats", () => ({ recordCredits: vi.fn(async () => {}) }));
@@ -11,6 +12,7 @@ const json = (body: unknown, status = 200) =>
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
+  resetKeyHealthForTests();
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   vi.mocked(recordCredits).mockClear();

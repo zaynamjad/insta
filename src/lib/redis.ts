@@ -10,8 +10,8 @@ let client: Redis | null | undefined;
  * without Redis env vars configured never crashes.
  *
  * Accepts both the `UPSTASH_REDIS_REST_*` names (Upstash's own
- * convention) and `KV_REST_API_*` (what Vercel's Marketplace Upstash
- * integration actually provisions) — the two diverged in practice, and
+ * convention) and `KV_REST_API_*` (what Upstash's Vercel/Marketplace
+ * integrations provision) — the two diverged in practice, and
  * reading only one name silently makes this look unconfigured even with
  * Redis fully provisioned.
  */

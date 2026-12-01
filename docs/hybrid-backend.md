@@ -5,7 +5,7 @@ provider call, why it is built that way, and — importantly — what was
 **measured** versus **assumed**. Nothing here claims a credit saving that has
 not been measured; see [Verifying that usage decreased](#verifying-that-hikerapi-usage-decreased).
 
-TikHub and the Instaloader tier (a Python Vercel Function) were removed on
+TikHub and the Instaloader tier (a Python function) were removed on
 2026-11-06. See [Removed providers](#removed-providers) for what is left over
 in production and how to clean it up.
 
@@ -17,7 +17,7 @@ search / tab open
   → visitor rate limit                          (route handlers, unchanged)
   → shared cache lookup (Redis)                 (shared-cache.ts, lookup-support.ts)
   → request deduplication (Redis lock)          (shared-cache.ts)
-  → only on a miss: provider setup              (index.ts → provider-config.ts, ≤ 1 Global Config read)
+  → only on a miss: provider setup              (index.ts → provider-config.ts, ≤ 1 config read from Redis)
   → feature-specific provider router            (provider-router.ts)
        → the admin-ranked provider chain: 1st → 2nd → 3rd (up to "providers tried per lookup")
             Scrape Creators · HikerAPI · RocketAPI
@@ -26,34 +26,37 @@ search / tab open
   → existing frontend-compatible JSON
 ```
 
-Everything lives inside the existing Next.js/Vercel project; there is no
-external worker and no Python runtime.
+Everything lives inside the one Next.js app (deployed on Cloudflare Workers, see
+[cloudflare.md](cloudflare.md)); there is no external worker and no Python runtime.
 
-## Global Config reads (provider keys and settings)
+## Config reads (provider keys and settings)
 
-Provider keys and the routing settings live in Vercel Global Config (store
-`hikerapi-keys`). Every `get` / `getAll` call is a billed read, and the Hobby
-plan includes 50,000 a month. The app used to read each item separately on
-every lookup, and again inside each provider call — 5 reads per lookup before
-the Redis cache was even checked, about 15–30 per visitor — which exhausted
-the quota.
+Provider keys and the routing settings live in **one
+Redis hash (`app-config`)** in the Upstash database the app already uses for
+its cache (`src/lib/config-store.ts`). Until 2026-11-07 they lived in Vercel
+Global Config, whose reads were billed (50,000 a month on the Hobby plan); the
+app used to read each item separately on every lookup, and again inside each
+provider call — 5 reads per lookup before the Redis cache was even checked,
+about 15–30 per visitor — which exhausted that quota. A Redis command is far
+cheaper, but one round trip per item per lookup is still wasteful, so the
+snapshot design below was kept.
 
-`src/lib/story/provider-config.ts` is now the only reader:
+`src/lib/story/provider-config.ts` is now the only reader and writer:
 
-- **One read for everything:** `getAll(["hikerApiKeys", "scrapeCreatorsKeys", "rocketApiKeys", "apiProviderSettings"])`.
+- **One read for everything:** `hmget app-config hikerApiKeys scrapeCreatorsKeys rocketApiKeys apiProviderSettings`.
 - **In-memory snapshot** per server instance for `PROVIDER_CONFIG_CACHE_TTL_S` (default **60 s**, max 600, `0` disables). Every key/settings helper (`getAllApiKeys`, `getStoredKeys`, `getProviderSettings`, the providers' own key checks) reads the snapshot, so repeated calls within a request cost nothing.
 - **Concurrent dedupe:** simultaneous callers on a cold or expired snapshot share one in-flight read.
-- **Lazy provider setup:** lookups build the provider (and so touch the snapshot) only on a Redis cache miss, so a cached answer makes **no** Global Config read.
+- **Lazy provider setup:** lookups build the provider (and so touch the snapshot) only on a Redis cache miss, so a cached answer makes **no** config read.
 - **Profile page:** `generateMetadata` and the page share one lookup per request (`React.cache`).
 - **Outages:** a failed read keeps serving the last good snapshot and retries after 5 s; with no snapshot yet it degrades to "no keys" (as before). Errors are logged without values.
 
 Admin changes and staleness:
 
-- A save in `/admin/api-management` is applied **immediately on the instance that saved it** (`applyConfigWrite`, called by `writeGlobalConfigItem`), and a read that was already in flight is discarded so it can't overwrite the new value. Other instances pick the change up within one TTL; the admin notice says so ("other servers pick it up within 60 seconds").
-- **Read-modify-write paths never use the snapshot.** Adding / replacing / removing a key, the settings validation, "Test connection", automatic RocketAPI key retirement and the admin page itself read with `consistentRead: true` (bypassing every cache). These fresh reads **throw** on failure, so a failed read can never be written back as an empty list (previously a read error during "add" would have replaced every other key with just the new one).
+- A save in `/admin/api-management` is applied **immediately on the instance that saved it** (`applyConfigWrite`, called by `writeConfigItem`), and a read that was already in flight is discarded so it can't overwrite the new value. Other instances pick the change up within one TTL; the admin notice says so ("other servers pick it up within 60 seconds").
+- **Read-modify-write paths never use the snapshot.** Adding / replacing / removing a key, the settings validation, "Test connection", automatic RocketAPI key retirement and the admin page itself read fresh from Redis (bypassing the snapshot). These fresh reads **throw** on failure, so a failed read can never be written back as an empty list (previously a read error during "add" would have replaced every other key with just the new one).
 - Removed or exhausted RocketAPI keys are also skipped at once on every instance through `key-health` (Redis), independent of the snapshot.
 
-Expected reads (calculated, not measured): at most **1 per server instance per TTL while it is serving cache misses**, plus 1 per admin page load or admin save. Per visitor that is ~0 (most lookups are cache hits or share the instance's snapshot), down from 15–30. A single instance that is continuously busy for a whole month would use at most ~43,200 reads at the 60 s default — so if usage stays high, raise `PROVIDER_CONFIG_CACHE_TTL_S` (e.g. 300 → ≤ 8,640 per instance-month); admin saves still apply immediately on the saving instance either way. Check the Vercel Usage dashboard after deploying.
+Expected reads (calculated, not measured): at most **1 per server instance per TTL while it is serving cache misses**, plus 1 per admin page load or admin save. Per visitor that is ~0 (most lookups are cache hits or share the instance's snapshot), down from 15–30. A single instance that is continuously busy for a whole month would use at most ~43,200 config reads at the 60 s default — so if usage stays high, raise `PROVIDER_CONFIG_CACHE_TTL_S` (e.g. 300 → ≤ 8,640 per instance-month); admin saves still apply immediately on the saving instance either way. Check the Upstash usage dashboard (commands per day) after deploying.
 
 ## Ranked provider chain
 
@@ -94,7 +97,7 @@ What is remembered, so later lookups don't re-try a dead key first:
 - A marked key comes back by itself after its cooldown, or at once when **Test connection** shows credits left. The admin card shows "Out of credits / Rejected / Failing — skipped for ~N min" beside the key. Marks are stored in Redis as a short fingerprint of the key, never the key itself; replacing a key in the admin gives it a fresh state.
 - When every key is hard-marked, a lookup fails instantly (zero calls) and the router falls back to the next provider.
 - The per-request call budget gets one extra attempt per additional key, so working through dead keys can't use it up before a good key is reached.
-- **Exhausted RocketAPI keys are removed from the list automatically.** When a key looks out of credits (RocketAPI said so, or it failed where the next key worked), `key-retirement.ts` asks RocketAPI's own `/usage` for that key and, **only if it reports 0 requests left**, deletes the key from the admin list (after the visitor's lookup has been answered). The list is re-read fresh (uncached) before the write. A removed key is gone — the app keeps no copy — so there is no removal on a hunch: if `/usage` errors, can't be read, or shows anything above 0, the key is kept (and still skipped for a while) and can be removed by hand. One removal runs at a time (Redis lock) so overlapping lookups can't bring a removed key back; a failed read or write (e.g. no `VERCEL_API_TOKEN`) leaves the key in the list but still skipped. The admin card lists what was removed (label and a masked fragment, never the key); top the account up and add its key again to use it. Only RocketAPI does this.
+- **Exhausted RocketAPI keys are removed from the list automatically.** When a key looks out of credits (RocketAPI said so, or it failed where the next key worked), `key-retirement.ts` asks RocketAPI's own `/usage` for that key and, **only if it reports 0 requests left**, deletes the key from the admin list (after the visitor's lookup has been answered). The list is re-read fresh (uncached) before the write. A removed key is gone — the app keeps no copy — so there is no removal on a hunch: if `/usage` errors, can't be read, or shows anything above 0, the key is kept (and still skipped for a while) and can be removed by hand. One removal runs at a time (Redis lock) so overlapping lookups can't bring a removed key back; a failed read or write (e.g. Redis unavailable) leaves the key in the list but still skipped. The admin card lists what was removed (label and a masked fragment, never the key); top the account up and add its key again to use it. Only RocketAPI does this.
 - `/usage` answers a bad key with HTTP 200 + `{"status":"error"}`; that is reported as "rejected", not "Key OK". "Requests left" is also worked out as limit − used when that is all the usage body reports.
 - The admin "Recent requests" log includes RocketAPI's own message (keys redacted) — e.g. `RocketAPI could not complete the request: <message>` — so an unexpected answer can be identified.
 
@@ -106,9 +109,9 @@ Instagram's CDN marks some images — about one in eight profile pictures — `C
 
 ## Files
 
-- `src/lib/story/provider-config.ts` — the only Global Config reader: one `getAll`, in-memory snapshot, dedupe, fresh reads, write-through.
+- `src/lib/story/provider-config.ts` — the only config reader and writer: one `hmget`, in-memory snapshot, dedupe, fresh reads, write-through (`writeConfigItem`).
 - `src/lib/story/key-store.ts` / `provider-settings.ts` — parse keys and settings from the snapshot; fresh variants for admin read-modify-write.
-- `src/lib/global-config-write.ts` — writes via the Vercel REST API, then updates this instance's snapshot.
+- `src/lib/config-store.ts` — the Redis hash (`app-config`) that holds the configuration; throws when Redis is missing or fails, so "couldn't read" is never mistaken for "no keys".
 - `src/lib/story/index.ts` — `getProvider()` (built from one snapshot) and `lazyProvider()`.
 - `src/lib/story/hybrid-config.ts` — environment configuration with defaults.
 - `src/lib/story/shared-cache.ts` — Redis cache-aside, locks, request de-duplication.
@@ -134,7 +137,7 @@ Instagram's CDN marks some images — about one in eight profile pictures — `C
 | Private profile, empty lists | 10 min | — |
 
 Rules applied to every request:
-- A cached answer is returned without any provider call and without any Global Config read.
+- A cached answer is returned without any provider call and without any config read.
 - Invalid usernames are rejected before the cache or any provider is touched. A non-retryable provider error (invalid input, bad credentials) never triggers a fallback. A confirmed "no such profile" is a definitive answer and is not second-guessed with a paid call.
 - Each provider is tried at most once per lookup, in the admin's rank order, up to "providers tried per lookup". No loops.
 - Failures, timeouts, rate limits, "not supported" and malformed answers are never cached. A non-OK answer from HikerAPI's posts/highlights endpoints is an error, not an empty list.
@@ -189,8 +192,6 @@ Expected effect on HikerAPI units (before → after, **calculated, not measured*
 | Variable | Default | Purpose |
 |---|---|---|
 | `UPSTASH_REDIS_REST_URL` / `_TOKEN` (or `KV_REST_API_URL` / `_TOKEN`) | — | Shared cache, locks, breaker, metrics. Already used by the app. |
-| `GLOBAL_CONFIG` | — | Global Config connection string (set by the Vercel integration). |
-| `VERCEL_API_TOKEN` | — | Needed for admin writes to Global Config. |
 | `PROVIDER_CONFIG_CACHE_TTL_S` | 60 | How long each instance reuses its provider-config snapshot (0–600; 0 = read on every provider setup). |
 | `CACHE_TTL_PROFILE_S` / `_STORIES_S` / `_POSTS_S` / `_HIGHLIGHTS_S` / `_MEDIA_S` / `_NEGATIVE_S` / `_SHORT_S` | 21600 / 120 / 1800 / 21600 / 3600 / 30 / 600 | Cache lifetimes in seconds. |
 | `HIKERAPI_MAX_CALLS_PER_REQUEST` | 4 | HikerAPI HTTP calls per visitor request. |
@@ -209,16 +210,16 @@ TikHub and Instaloader were removed from the code. Nothing was deleted from
 production automatically; these leftovers are now unused and can be cleaned
 up when convenient (each is harmless if left):
 
-- **Global Config item `tikHubKeys`** (store `hikerapi-keys`) — TikHub API tokens. No longer read by the app. Delete it in the Vercel dashboard (Storage → the store → Items) once you're sure you don't need the tokens; also revoke them at TikHub if they were only used here.
-- **Global Config item `apiProviderSettings`** may still list `tikhub` / `instaloader` in `order` and `enabled`. They are ignored when read and disappear the next time "Save order" is pressed in the admin.
-- **Vercel environment variables** `INSTALOADER_ENABLED`, `INSTALOADER_SECRET`, `INSTALOADER_URL`, `INSTALOADER_TIMEOUT_MS` — no longer read; remove them under Project → Settings → Environment Variables.
+- **TikHub keys** (`tikHubKeys`) were in the old Global Config store; the migration script (see [cloudflare.md](cloudflare.md)) does not copy them. Revoke the tokens at TikHub if they were only used here.
+- **`apiProviderSettings`** may still list `tikhub` / `instaloader` in `order` and `enabled`. They are ignored when read and disappear the next time "Save order" is pressed in the admin.
+- The old **`INSTALOADER_*` environment variables** are no longer read; remove them wherever they were set.
 - **Redis keys** (history only): `api-usage:tikhub:<YYYY-MM>`, `api-providers:stats:tikhub`, `api-providers:stats:instaloader`, circuit-breaker and key-health keys prefixed with those ids. Old "Recent requests" log entries for them still display with their raw id until they age out of the 100-entry log.
-- The Python function (`api/ig_fetch.py`, `requirements.txt`) and its `vercel.json` entry were deleted, so the next deployment no longer builds a Python runtime.
+- The Python function (`api/ig_fetch.py`, `requirements.txt`) was deleted, so a deployment no longer builds a Python runtime.
 
 ## Measured results and known limitations
 
 - No live end-to-end search through the app was run for this change: the public search endpoint requires a reCAPTCHA token and the provider keys live in the admin panel. The provider, router, cache, metering, config-read and lookup logic are covered by mocked tests only.
-- The Global Config read reduction is calculated from the code paths (and asserted by the `provider-config` tests' read counts), not measured. Confirm it in the Vercel Usage dashboard after deploying.
+- The config read reduction is calculated from the code paths (and asserted by the `provider-config` tests' read counts), not measured. Confirm it in the Upstash usage dashboard (commands per day) after deploying.
 - With no API provider configured, the public-web fallback answers profiles only; its (always empty) Stories are cached for the normal 2-minute Stories TTL.
 - `/v1/user/medias/chunk` is marked deprecated by HikerAPI and may 404 for accounts that have posts; that is an error (and a fallback trigger) instead of a cached empty list. Moving to `/g2/user/medias` needs a live key to verify and was not done.
 - Whether Scrape Creators' profile response includes the numeric `id` is unverified; without it the Stories step still works but costs the old 3 units.
@@ -230,8 +231,8 @@ up when convenient (each is harmless if left):
 ## Deploying
 
 1. Make sure Redis is provisioned (it already is for this project).
-2. Deploy as usual (`vercel deploy` / git push). With no new variables set, the defaults above apply.
-3. Optionally set `HIKERAPI_MONTHLY_UNIT_LIMIT` to match your plan, and `PROVIDER_CONFIG_CACHE_TTL_S` if Global Config reads need to go lower still.
+2. Deploy as described in [cloudflare.md](cloudflare.md). With no new variables set, the defaults above apply.
+3. Optionally set `HIKERAPI_MONTHLY_UNIT_LIMIT` to match your plan, and `PROVIDER_CONFIG_CACHE_TTL_S` if Redis commands need to go lower still.
 
 ## Verifying that HikerAPI usage decreased
 

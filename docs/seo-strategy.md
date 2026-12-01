@@ -207,7 +207,7 @@ constraints.
 ## J. 30/60/90-Day Plan
 
 **Days 1-30 — Technical foundation + initial indexing**
-- Deploy to Vercel with a real domain; set `NEXT_PUBLIC_SITE_URL`.
+- Deploy (Cloudflare Workers, see `cloudflare.md`) with a real domain; set `NEXT_PUBLIC_SITE_URL`.
 - Submit `sitemap.xml` in Google Search Console and Bing Webmaster Tools.
 - Verify all 5 landing pages + 5 blog posts render correctly, pass
   Rich Results Test (FAQPage, BreadcrumbList, SoftwareApplication).
@@ -232,7 +232,7 @@ constraints.
 - Revisit programmatic SEO candidates (e.g. a terminology glossary) only
   if Search Console shows real demand for those queries.
 - Move rate limiting/caching from in-memory to a shared store (Upstash
-  Redis via Vercel Marketplace) once traffic approaches the
+  Redis) once traffic approaches the
   single-instance ceiling noted in `src/lib/rate-limit.ts`.
 - Re-run the full SEO health checklist (technical, on-page, AEO,
   programmatic, monetization) and address any regressions.

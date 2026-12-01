@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { validateUsername } from "@/lib/story/validation";
 import { extractPostShortcode, extractHighlightUrl } from "@/lib/story/post-url";
 import { errorMessageKey } from "@/lib/story/error-messages";
+import { takeDeepLinkQuery } from "@/lib/story/deep-link";
 import type { StoryLookupResult } from "@/types/story";
 import type { PostLookupResult } from "@/types/post";
 import type { HighlightItemsLookupResult } from "@/types/highlight";
@@ -16,15 +17,12 @@ import { HighlightsGrid } from "./HighlightsGrid";
 import { ProfilePictureTab } from "./ProfilePictureTab";
 import { DownloadButton } from "./DownloadButton";
 import { FallbackImage } from "./FallbackImage";
-import { RecaptchaChallenge, RecaptchaCancelledError, type RecaptchaHandle } from "./RecaptchaChallenge";
 import { SinglePostResult } from "./SinglePostResult";
 import { SingleHighlightResult } from "./SingleHighlightResult";
 
 type Status = "idle" | "loading" | "result";
 type Tab = "stories" | "posts" | "reels" | "highlights" | "profile";
-type LoadingPhase = "verifying" | "searching";
 
-const RECAPTCHA_ENABLED = Boolean(process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY);
 const MIN_LOADING_MS = 900; // avoids a jarring instant flash on a fast response
 
 async function waitOutMinLoading(startedAt: number) {
@@ -45,14 +43,12 @@ export function StoryTool({
   const t = useTranslations("StoryTool");
   const [input, setInput] = useState("");
   const [status, setStatus] = useState<Status>("idle");
-  const [loadingPhase, setLoadingPhase] = useState<LoadingPhase>("verifying");
   const [result, setResult] = useState<StoryLookupResult | null>(null);
   const [postResult, setPostResult] = useState<PostLookupResult | null>(null);
   const [highlightResult, setHighlightResult] = useState<HighlightItemsLookupResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("stories");
-  const recaptchaRef = useRef<RecaptchaHandle>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
   // Scrolls the results section into view as soon as a search starts
@@ -78,27 +74,21 @@ export function StoryTool({
       }
     }
 
-    // Show the loading state immediately — verification and the actual
-    // lookup both happen while it's visible, so the user isn't staring at
-    // an unchanged form during either real step.
+    // Show the loading state immediately, so the user isn't staring at an
+    // unchanged form while the lookup runs.
     const startedAt = Date.now();
     setStatus("loading");
-    setLoadingPhase("verifying");
     setResult(null);
     setPostResult(null);
     setHighlightResult(null);
     setTab("stories");
 
     try {
-      // The visitor passes the reCAPTCHA checkbox after submitting the username.
-      const recaptchaToken = RECAPTCHA_ENABLED ? await recaptchaRef.current?.getToken() : null;
-      setLoadingPhase("searching");
-
       if (highlightUrl) {
         const res = await fetch("/api/highlight-viewer/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: highlightUrl, recaptchaToken }),
+          body: JSON.stringify({ url: highlightUrl }),
         });
         const data: HighlightItemsLookupResult = await res.json();
         await waitOutMinLoading(startedAt);
@@ -107,7 +97,7 @@ export function StoryTool({
         const res = await fetch("/api/post-viewer/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: searchInput, recaptchaToken }),
+          body: JSON.stringify({ url: searchInput }),
         });
         const data: PostLookupResult = await res.json();
         await waitOutMinLoading(startedAt);
@@ -117,17 +107,13 @@ export function StoryTool({
         const res = await fetch("/api/story-viewer/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: normalized, recaptchaToken }),
+          body: JSON.stringify({ username: normalized }),
         });
         const data: StoryLookupResult = await res.json();
         await waitOutMinLoading(startedAt);
         setResult(data);
       }
-    } catch (err) {
-      if (err instanceof RecaptchaCancelledError) {
-        setStatus("idle");
-        return;
-      }
+    } catch {
       await waitOutMinLoading(startedAt);
       const errorResult = {
         status: "error" as const,
@@ -160,6 +146,19 @@ export function StoryTool({
     }
     window.addEventListener(SEARCH_USERNAME_EVENT, onExternalSearch);
     return () => window.removeEventListener(SEARCH_USERNAME_EVENT, onExternalSearch);
+  }, [runSearch]);
+
+  // A search passed in the address (`/#q=<username or link>`, how the browser extension opens the site) runs once on
+  // arrival and is no longer in the address, so reloading or sharing the page doesn't repeat it. Deferred a tick so
+  // the state updates don't happen synchronously inside the effect.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const query = takeDeepLinkQuery(window);
+      if (!query) return;
+      setInput(query);
+      runSearch(query);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [runSearch]);
 
   function reset() {
@@ -202,8 +201,6 @@ export function StoryTool({
         </button>
       </form>
 
-      {RECAPTCHA_ENABLED && <RecaptchaChallenge ref={recaptchaRef} />}
-
       {formError && (
         <p role="alert" className="mt-2 text-sm font-medium text-red-600">
           {formError}
@@ -213,7 +210,7 @@ export function StoryTool({
       <p className="mt-3 text-xs text-foreground/50">{t("disclaimer")}</p>
 
       <div ref={resultsRef} className="mt-6 scroll-mt-24">
-        {status === "loading" && <LoadingState phase={loadingPhase} />}
+        {status === "loading" && <LoadingState />}
         {status === "result" && result && (
           <ResultState
             result={result}
@@ -222,7 +219,6 @@ export function StoryTool({
             onTabChange={setTab}
             onReset={reset}
             onOpenViewer={(index) => setViewerIndex(index)}
-            recaptchaRef={recaptchaRef}
           />
         )}
         {status === "result" && postResult && (
@@ -245,7 +241,7 @@ export function StoryTool({
   );
 }
 
-function LoadingState({ phase }: { phase: LoadingPhase }) {
+function LoadingState() {
   const t = useTranslations("StoryTool");
   return (
     <div
@@ -265,7 +261,7 @@ function LoadingState({ phase }: { phase: LoadingPhase }) {
           </div>
         </div>
         <p className="text-sm font-medium text-foreground/70">
-          {phase === "verifying" ? t("loadingVerifying") : t("loadingSearching")}
+          {t("loadingSearching")}
         </p>
       </div>
       <div className="mt-4 flex items-center gap-3">
@@ -294,7 +290,6 @@ function ResultState({
   onTabChange,
   onReset,
   onOpenViewer,
-  recaptchaRef,
 }: {
   result: StoryLookupResult;
   variant: "hero" | "compact";
@@ -302,7 +297,6 @@ function ResultState({
   onTabChange: (tab: Tab) => void;
   onReset: () => void;
   onOpenViewer: (index: number) => void;
-  recaptchaRef: RefObject<RecaptchaHandle | null>;
 }) {
   const t = useTranslations("StoryTool");
 
@@ -419,7 +413,7 @@ function ResultState({
       ) : tab === "reels" ? (
         <PostsGrid username={profile.username} filter="reels" />
       ) : tab === "highlights" ? (
-        <HighlightsGrid username={profile.username} recaptchaRef={recaptchaRef} />
+        <HighlightsGrid username={profile.username} />
       ) : (
         <ProfilePictureTab profile={profile} />
       )}

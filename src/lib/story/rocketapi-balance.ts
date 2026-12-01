@@ -8,6 +8,8 @@ export type RocketBalanceResult =
       summary: string;
       /** Requests/credits left when the account reports a figure for it, else null. */
       remaining: number | null;
+      /** The key's total allowance when the account reports one (what a progress bar is measured against), else null. */
+      limit?: number | null;
     }
   | { status: "invalid" } // the key itself was rejected (401/403)
   | { status: "error"; message: string };
@@ -33,6 +35,20 @@ function numericFields(body: unknown): Record<string, number> {
   return out;
 }
 
+/** The key's total allowance: the rate-limit header when sent, else whatever the usage body calls limit / quota / total. */
+export function rocketLimitOf(body: unknown, headers: Pick<Headers, "get">): number | null {
+  const headerLimit = num(headers.get("x-ratelimit-requests-limit"));
+  if (headerLimit !== null) return headerLimit;
+  return Object.entries(numericFields(body)).find(([k]) => /limit|quota|total/.test(k))?.[1] ?? null;
+}
+
+/** `YYYY-MM-DD` (UTC) from a unix timestamp in seconds or milliseconds, or null when it isn't one. */
+function formatExpiry(value: number | null): string | null {
+  if (value === null || value <= 0) return null;
+  const date = new Date(value < 1e12 ? value * 1000 : value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
 /**
  * Builds the credits-left summary from `GET /usage` plus the response
  * headers RocketAPI documents (`x-ratelimit-requests-remaining` / `-limit`,
@@ -48,7 +64,9 @@ export function summarizeRocketUsage(body: unknown, headers: Pick<Headers, "get"
   const find = (re: RegExp) => Object.entries(fields).find(([k]) => re.test(k))?.[1] ?? null;
 
   const limit = headerLimit ?? find(/limit|quota|total/);
-  const used = find(/used|spent|usage/);
+  // RocketAPI's real /usage answer is {"requests": <made so far>, "limit": <allowance>, "expires_at": <unix seconds>}:
+  // `requests` counts what was USED (a fresh key reports 0), so alongside a limit it is the "used" figure.
+  const used = find(/used|spent|usage/) ?? (limit !== null ? (fields["requests"] ?? null) : null);
   // Many APIs report only the limit and what has been used; "left" is then the difference.
   const remaining =
     headerRemaining ??
@@ -65,6 +83,9 @@ export function summarizeRocketUsage(body: unknown, headers: Pick<Headers, "get"
     const raw = Object.entries(fields).slice(0, 5).map(([k, v]) => `${k}=${v}`).join(", ");
     return { summary: raw ? `Key OK — usage: ${raw}` : "Key OK (usage format not recognised)", remaining: null };
   }
+  // Trial keys expire; show when, so a key that is about to lapse is noticed before it starts failing.
+  const expires = formatExpiry(find(/^(expires?_?at|expiry|expires)$/));
+  if (expires) parts.push(`expires ${expires}`);
   return { summary: parts.join(" · "), remaining };
 }
 
@@ -101,7 +122,7 @@ export async function getRocketBalance(key: string): Promise<RocketBalanceResult
         : { status: "error", message: message.slice(0, 120) || "RocketAPI reported an error." };
     }
     const { summary, remaining } = summarizeRocketUsage(body, res.headers);
-    return { status: "ok", summary, remaining };
+    return { status: "ok", summary, remaining, limit: rocketLimitOf(body, res.headers) };
   } catch (err) {
     const isTimeout = err instanceof Error && err.name === "AbortError";
     return { status: "error", message: isTimeout ? "Timed out." : "Failed to reach RocketAPI." };

@@ -1,7 +1,14 @@
 import type { NextRequest } from "next/server";
 import { SITE_URL } from "@/lib/site";
 
-export function getClientIp(req: NextRequest): string {
+/**
+ * The visitor's IP, which the per-visitor rate limit is keyed on. `cf-connecting-ip` comes first because Cloudflare
+ * sets it itself; the first entry of `x-forwarded-for` is whatever the client chose to send (Cloudflare only appends
+ * to it), so trusting that would let a script get a fresh limit on every request.
+ */
+export function getClientIp(req: { headers: { get(name: string): string | null } }): string {
+  const connecting = req.headers.get("cf-connecting-ip");
+  if (connecting) return connecting.trim();
   const forwardedFor = req.headers.get("x-forwarded-for");
   if (forwardedFor) return forwardedFor.split(",")[0].trim();
   return req.headers.get("x-real-ip") ?? "unknown";

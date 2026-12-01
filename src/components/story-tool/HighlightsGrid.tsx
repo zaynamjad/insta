@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { HighlightsLookupResult, HighlightMeta, HighlightItemsLookupResult } from "@/types/highlight";
 import type { Story } from "@/types/story";
 import { errorMessageKey } from "@/lib/story/error-messages";
 import { StoryViewerModal } from "./StoryViewerModal";
-import { RecaptchaCancelledError, type RecaptchaHandle } from "./RecaptchaChallenge";
 
 /**
  * Self-contained Highlights tab: fetches the tray (cover + title per
@@ -14,18 +13,8 @@ import { RecaptchaCancelledError, type RecaptchaHandle } from "./RecaptchaChalle
  * items only when it's clicked — mirrors `PostsGrid`'s lazy-fetch pattern,
  * but adds a second, per-click fetch since the tray call intentionally
  * doesn't include items (see `hikerapi-provider.ts`).
- *
- * `recaptchaRef` is the same challenge `StoryTool` renders for the main
- * search — `/api/highlight-viewer` requires a token, so each click here
- * shows the reCAPTCHA checkbox again through it.
  */
-export function HighlightsGrid({
-  username,
-  recaptchaRef,
-}: {
-  username: string;
-  recaptchaRef?: RefObject<RecaptchaHandle | null>;
-}) {
+export function HighlightsGrid({ username }: { username: string }) {
   const t = useTranslations("StoryTool");
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [highlights, setHighlights] = useState<HighlightMeta[]>([]);
@@ -76,14 +65,10 @@ export function HighlightsGrid({
     setOpeningId(h.id);
     setOpenError(null);
     try {
-      const recaptchaToken = recaptchaRef?.current ? await recaptchaRef.current.getToken() : null;
       const res = await fetch("/api/highlight-viewer/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: `https://www.instagram.com/stories/highlights/${h.id}/`,
-          recaptchaToken,
-        }),
+        body: JSON.stringify({ url: `https://www.instagram.com/stories/highlights/${h.id}/` }),
       });
       const data: HighlightItemsLookupResult = await res.json();
       if (data.status === "ok" && data.items.length > 0) {
@@ -93,8 +78,8 @@ export function HighlightsGrid({
       } else {
         setOpenError(t("highlightNotFound"));
       }
-    } catch (err) {
-      if (!(err instanceof RecaptchaCancelledError)) setOpenError(t("highlightsNetworkError"));
+    } catch {
+      setOpenError(t("highlightsNetworkError"));
     } finally {
       setOpeningId(null);
     }

@@ -45,7 +45,8 @@ export function FeaturedCarousel() {
     <div className="overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_5%,black_95%,transparent)]">
       <div className="flex w-max gap-8 py-2 animate-marquee">
         {track.map((item, i) => {
-          const name = item.profile?.fullName ?? item.meta.displayName;
+          // The curated name from the table (editable in D1), not Instagram's own full_name ("Netflix US", "CHANEL").
+          const name = item.meta.displayName;
           const avatar = item.profile?.profileImage;
           const followers =
             item.profile?.followers != null ? formatCount(item.profile.followers) : item.meta.fallbackFollowers;

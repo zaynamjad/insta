@@ -1,17 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Global Config read-count and cache-invalidation tests. Every `getAll` / `get`
- * call on the SDK is one billed read, so these assert exact call counts.
+ * Config read-count and cache-invalidation tests. Every `readConfigItems` call
+ * is a Redis round trip, so these assert exact call counts.
  */
 const gc = vi.hoisted(() => ({
   items: {} as Record<string, unknown>,
   fail: false,
+  failWrite: false,
   delayMs: 0,
 }));
 const getAllMock = vi.hoisted(() =>
-  // `opts` is part of the signature only so tests can assert on `consistentRead`.
-  vi.fn(async (...[keys]: [keys?: string[], opts?: { consistentRead?: boolean }]) => {
+  vi.fn(async (keys?: string[]) => {
     // Like a real read, the answer reflects the store when the request was made.
     const fail = gc.fail;
     const out: Record<string, unknown> = {};
@@ -21,8 +21,13 @@ const getAllMock = vi.hoisted(() =>
     return out;
   }),
 );
-const getMock = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock("@vercel/global-config", () => ({ getAll: getAllMock, get: getMock }));
+const storeMock = vi.hoisted(() =>
+  vi.fn(async (key: string, value: unknown) => {
+    if (gc.failWrite) throw new Error("Redis write failed");
+    gc.items[key] = structuredClone(value); // the store now holds the written value
+  }),
+);
+vi.mock("@/lib/config-store", () => ({ readConfigItems: getAllMock, storeConfigItem: storeMock }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => null }));
 
 import {
@@ -44,8 +49,9 @@ const key = (id: string, value = `${id}-secret`) => ({ id, label: id, key: value
 beforeEach(() => {
   resetProviderConfigForTests();
   getAllMock.mockClear();
-  getMock.mockClear();
+  storeMock.mockClear();
   gc.fail = false;
+  gc.failWrite = false;
   gc.delayMs = 0;
   gc.items = {
     [CONFIG_ITEMS.hikerapi]: [key("h1")],
@@ -65,13 +71,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Global Config read count", () => {
-  it("reads every provider item with ONE getAll, and never the removed providers' items", async () => {
+describe("config read count", () => {
+  it("reads every provider item with ONE read, and never the removed providers' items", async () => {
     await getConfigItems();
     expect(getAllMock).toHaveBeenCalledTimes(1);
-    expect(getMock).not.toHaveBeenCalled();
     const [keys] = getAllMock.mock.calls[0];
-    expect([...(keys ?? [])].sort()).toEqual(["apiProviderSettings", "hikerApiKeys", "rocketApiKeys", "scrapeCreatorsKeys"]);
+    expect([...(keys ?? [])].sort()).toEqual(["apiProviderSettings", "herascrapeKeys", "hikerApiKeys", "rocketApiKeys", "scrapeCreatorsKeys"]);
     expect(keys).not.toContain("tikHubKeys");
   });
 
@@ -125,7 +130,7 @@ describe("outages", () => {
   it("a failed read on a cold instance degrades to 'no keys' without throwing", async () => {
     gc.fail = true;
     expect(await getAllApiKeys("hikerapi")).toEqual([]);
-    expect((await getProviderSettings()).order).toEqual(["scrapecreators", "hikerapi", "rocketapi"]);
+    expect((await getProviderSettings()).order).toEqual(["scrapecreators", "hikerapi", "rocketapi", "herascrape"]);
   });
 
   it("keeps serving the last good snapshot during an outage, and retries after 5 s rather than on every request", async () => {
@@ -147,10 +152,10 @@ describe("outages", () => {
 });
 
 describe("admin changes and cache invalidation", () => {
-  it("fresh reads bypass every cache (consistentRead) and throw on failure", async () => {
+  it("fresh reads bypass the snapshot (always a new read) and throw on failure", async () => {
     await getConfigItems();
     expect((await getStoredKeysFresh("hikerapi")).map((k) => k.id)).toEqual(["h1"]);
-    expect(getAllMock).toHaveBeenLastCalledWith(expect.any(Array), { consistentRead: true });
+    expect(getAllMock).toHaveBeenCalledTimes(2); // the snapshot read, then the fresh one
 
     gc.fail = true;
     await expect(readConfigItemsFresh()).rejects.toThrow("network down");
@@ -197,23 +202,19 @@ describe("admin changes and cache invalidation", () => {
     ]);
   });
 
-  it("a successful Global Config write updates this instance's snapshot", async () => {
-    vi.stubEnv("VERCEL_API_TOKEN", "test-token");
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
+  it("a successful write updates this instance's snapshot", async () => {
     await getConfigItems();
     await writeStoredKeys([key("h2")], "hikerapi");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storeMock).toHaveBeenCalledTimes(1);
+    expect(storeMock).toHaveBeenCalledWith("hikerApiKeys", [key("h2")]);
     expect(await getAllHikerApiKeys()).toEqual(["h2-secret"]);
     expect(getAllMock).toHaveBeenCalledTimes(1);
   });
 
   it("a failed write leaves the snapshot unchanged", async () => {
-    vi.stubEnv("VERCEL_API_TOKEN", "test-token");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+    gc.failWrite = true;
     await getConfigItems();
-    await expect(writeStoredKeys([], "hikerapi")).rejects.toThrow(/Failed to update/);
+    await expect(writeStoredKeys([], "hikerapi")).rejects.toThrow(/Redis write failed/);
     expect(await getAllHikerApiKeys()).toEqual(["h1-secret"]);
   });
 });

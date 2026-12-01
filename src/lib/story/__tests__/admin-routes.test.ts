@@ -4,18 +4,23 @@ import { NextRequest } from "next/server";
 /**
  * Admin API key management, provider settings and authentication, exercised
  * through the real route handlers and the real session signing. Only the
- * Global Config SDK (reads) and `fetch` (Vercel REST API writes) are faked.
+ * config store (Redis reads and writes) is faked.
  */
 const gc = vi.hoisted(() => ({ items: {} as Record<string, unknown>, fail: false }));
 const getAllMock = vi.hoisted(() =>
   vi.fn(async (keys?: string[]) => {
-    if (gc.fail) throw new Error("Global Config unreachable");
+    if (gc.fail) throw new Error("Redis unreachable");
     const out: Record<string, unknown> = {};
     for (const k of keys ?? []) if (k in gc.items) out[k] = structuredClone(gc.items[k]);
     return out;
   }),
 );
-vi.mock("@vercel/global-config", () => ({ getAll: getAllMock, get: vi.fn() }));
+const storeMock = vi.hoisted(() =>
+  vi.fn(async (key: string, value: unknown) => {
+    gc.items[key] = structuredClone(value); // the store now holds the written value
+  }),
+);
+vi.mock("@/lib/config-store", () => ({ readConfigItems: getAllMock, storeConfigItem: storeMock }));
 vi.mock("@/lib/redis", () => ({ getRedisClient: () => null }));
 
 import { POST as keysPost } from "@/app/admin/api-management/keys/route";
@@ -28,7 +33,6 @@ import { getAllApiKeys } from "../key-store";
 import { getProviderSettings } from "../provider-settings";
 
 const entry = (id: string) => ({ id, label: id, key: `${id}-secret`, addedAt: "2026-01-01T00:00:00Z" });
-let fetchMock: ReturnType<typeof vi.fn>;
 
 function form(path: string, fields: Record<string, string>, opts: { session?: string | null } = {}) {
   const body = new FormData();
@@ -40,14 +44,12 @@ function form(path: string, fields: Record<string, string>, opts: { session?: st
 }
 
 const location = (res: Response) => new URL(res.headers.get("location")!);
-const patches = () =>
-  fetchMock.mock.calls
-    .filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")
-    .map(([, init]) => JSON.parse(String((init as RequestInit).body)).items[0] as { key: string; value: unknown });
+const patches = () => storeMock.mock.calls.map(([key, value]) => ({ key, value }) as { key: string; value: unknown });
 
 beforeEach(() => {
   resetProviderConfigForTests();
   getAllMock.mockClear();
+  storeMock.mockClear();
   gc.fail = false;
   gc.items = {
     [CONFIG_ITEMS.hikerapi]: [entry("h1")],
@@ -56,16 +58,7 @@ beforeEach(() => {
     [CONFIG_ITEMS.settings]: { order: ["scrapecreators", "hikerapi", "rocketapi"], maxProviders: 3, enabled: {} },
   };
   vi.stubEnv("ADMIN_DASHBOARD_PASSWORD", "correct horse");
-  vi.stubEnv("VERCEL_API_TOKEN", "test-token");
   vi.stubEnv("PROVIDER_CONFIG_CACHE_TTL_S", "");
-  fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === "PATCH") {
-      const { key, value } = JSON.parse(String(init.body)).items[0];
-      gc.items[key] = value; // the store now holds the written value
-    }
-    return new Response("{}", { status: 200 });
-  });
-  vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -87,7 +80,7 @@ describe("authentication", () => {
       }
     }
     expect(getAllMock).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storeMock).not.toHaveBeenCalled();
   });
 
   it("a session signed for a different password is rejected", async () => {
@@ -109,13 +102,13 @@ describe("authentication", () => {
 });
 
 describe("API key management", () => {
-  it("adds a key on top of the CURRENT list (fresh, consistent read) and uses it at once", async () => {
+  it("adds a key on top of the CURRENT list (a fresh read) and uses it at once", async () => {
     await getAllApiKeys("rocketapi"); // warm this instance's snapshot
     gc.items[CONFIG_ITEMS.rocketapi] = [entry("r1"), entry("r2"), entry("r3")]; // added on another server
 
     const res = await keysPost(form("/admin/api-management/keys", { intent: "add", provider: "rocketapi", label: "New", key: "r4-secret" }));
     expect(location(res).searchParams.get("notice")).toMatch(/other servers pick it up within 60 seconds/);
-    expect(getAllMock).toHaveBeenLastCalledWith(expect.any(Array), { consistentRead: true });
+    expect(getAllMock).toHaveBeenLastCalledWith(expect.any(Array)); // read fresh, not from the snapshot
 
     const [write] = patches();
     expect(write.key).toBe("rocketApiKeys");
@@ -132,6 +125,30 @@ describe("API key management", () => {
   it("replacing a key swaps it in place", async () => {
     await keysPost(form("/admin/api-management/keys", { intent: "replace", provider: "hikerapi", id: "h1", label: "", key: "h1-new" }));
     expect(await getAllApiKeys("hikerapi")).toEqual(["h1-new"]);
+  });
+
+  it("moving a key up or down changes which one is used first, and applies on this instance at once", async () => {
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r1-secret", "r2-secret"]);
+
+    const down = await keysPost(form("/admin/api-management/keys", { intent: "move_down", provider: "rocketapi", id: "r1" }));
+    expect(location(down).searchParams.get("notice")).toMatch(/Key order saved: "r1" is now #2/);
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r2-secret", "r1-secret"]);
+
+    await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "r1" }));
+    expect(await getAllApiKeys("rocketapi")).toEqual(["r1-secret", "r2-secret"]);
+    // Only the order changed: every key keeps its id, label and secret.
+    const written = patches().at(-1)!.value as { id: string; label: string; key: string }[];
+    expect(written.map((k) => [k.id, k.label, k.key])).toEqual([["r1", "r1", "r1-secret"], ["r2", "r2", "r2-secret"]]);
+  });
+
+  it("can't move the first key up, the last key down, or a key that no longer exists — and writes nothing", async () => {
+    const top = await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "r1" }));
+    expect(location(top).searchParams.get("error")).toMatch(/already at the end/);
+    const bottom = await keysPost(form("/admin/api-management/keys", { intent: "move_down", provider: "rocketapi", id: "r2" }));
+    expect(location(bottom).searchParams.get("error")).toMatch(/already at the end/);
+    const gone = await keysPost(form("/admin/api-management/keys", { intent: "move_up", provider: "rocketapi", id: "zzz" }));
+    expect(location(gone).searchParams.get("error")).toMatch(/no longer exists/);
+    expect(patches()).toEqual([]);
   });
 
   it("if the current list can't be read, nothing is written (other keys can't be wiped)", async () => {
@@ -160,6 +177,7 @@ describe("API key management", () => {
 describe("provider settings", () => {
   const order = (o: Record<string, number>, extra: Record<string, string> = {}) =>
     form("/admin/api-management/settings", {
+      priority_herascrape: "4", // last unless a test says otherwise
       ...Object.fromEntries(Object.entries(o).map(([id, rank]) => [`priority_${id}`, String(rank)])),
       maxProviders: "2",
       enabled_hikerapi: "on",
@@ -168,30 +186,34 @@ describe("provider settings", () => {
       ...extra,
     });
 
-  it("saves a three-provider order and applies it on this instance immediately", async () => {
+  it("saves a four-provider order and applies it on this instance immediately", async () => {
     await getProviderSettings();
     const res = await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }));
     expect(location(res).searchParams.get("notice")).toMatch(/Provider order saved/);
     expect(patches()[0]).toMatchObject({
       key: "apiProviderSettings",
-      value: { order: ["rocketapi", "hikerapi", "scrapecreators"], maxProviders: 2, enabled: { scrapecreators: true, hikerapi: true, rocketapi: true } },
+      value: {
+        order: ["rocketapi", "hikerapi", "scrapecreators", "herascrape"],
+        maxProviders: 2,
+        enabled: { scrapecreators: true, hikerapi: true, rocketapi: true, herascrape: false },
+      },
     });
-    expect((await getProviderSettings()).order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
+    expect((await getProviderSettings()).order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
   });
 
   it("ignores fields for removed providers", async () => {
-    await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { priority_tikhub: "4", enabled_tikhub: "on", priority_instaloader: "5" }));
+    await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { priority_tikhub: "5", enabled_tikhub: "on", priority_instaloader: "6" }));
     const saved = patches()[0].value as { order: string[]; enabled: Record<string, boolean> };
-    expect(saved.order).toEqual(["rocketapi", "hikerapi", "scrapecreators"]);
-    expect(Object.keys(saved.enabled).sort()).toEqual(["hikerapi", "rocketapi", "scrapecreators"]);
+    expect(saved.order).toEqual(["rocketapi", "hikerapi", "scrapecreators", "herascrape"]);
+    expect(Object.keys(saved.enabled).sort()).toEqual(["herascrape", "hikerapi", "rocketapi", "scrapecreators"]);
   });
 
-  it("rejects priorities outside 1–3, duplicates and a depth above 3", async () => {
-    expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 4 }))).searchParams.get("error")).toMatch(/1 to 3/);
+  it("rejects priorities outside 1–4, duplicates and a depth above 4", async () => {
+    expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 5 }))).searchParams.get("error")).toMatch(/1 to 4/);
     expect(location(await settingsPost(order({ rocketapi: 1, hikerapi: 1, scrapecreators: 2 }))).searchParams.get("error")).toMatch(/own priority/);
     expect(
-      location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { maxProviders: "4" }))).searchParams.get("error"),
-    ).toMatch(/between 1 and 3/);
+      location(await settingsPost(order({ rocketapi: 1, hikerapi: 2, scrapecreators: 3 }, { maxProviders: "5" }))).searchParams.get("error"),
+    ).toMatch(/between 1 and 4/);
     expect(patches()).toEqual([]);
   });
 
@@ -203,6 +225,7 @@ describe("provider settings", () => {
         priority_hikerapi: "1",
         priority_rocketapi: "2",
         priority_scrapecreators: "3",
+        priority_herascrape: "4",
         maxProviders: "1",
         enabled_hikerapi: "on", // the only enabled provider, which no longer has a key
       }),
