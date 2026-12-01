@@ -38,11 +38,7 @@ export const metadata: Metadata = {
     icon: "/favicon.png",
   },
   verification: {
-    google: "ULm6yrKYNbMbqP3xl1PLHekKaqnBcKYE6Rpo8YOgt-0",
-    other: {
-      "ahrefs-site-verification":
-        "0c34c4b43b20dfe296f5cc3c4bbbd6ca902237cf9c7b989298db1c0ec3b86089",
-    },
+    google: "ULm6yrKYNbMbqP3xl1PLHekKaqnBcKYE6Rpo8YOgt-0"
   },
 };
 
@@ -63,15 +59,6 @@ export const viewport = {
  * back to the default locale outside `[locale]`, so this never throws for
  * a route the i18n middleware doesn't touch) and the dark/light theme
  * script, so design tokens like `bg-surface` work consistently everywhere.
- *
- * The AdSense tag below also has to live here rather than in `[locale]`'s
- * layout: Google's site-verification crawler fetches raw HTML and needs a
- * genuinely static <script> tag inside <head> (next/script, even with
- * strategy="beforeInteractive", only inserts into <head> client-side after
- * hydration — confirmed by diffing the server-rendered HTML, see the git
- * history for this file), and <head> can only be rendered from the layout
- * that owns <html>, i.e. this one. It ends up loading on /admin too as a
- * result; harmless since there are no ad slots there to fill.
  */
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
