@@ -5,7 +5,7 @@
  *   node scripts/package-extension.mjs            (or: npm run extension)
  *
  *   dist/extension/<browser>/                     unpacked, for loading in that browser while testing
- *   dist/instaview-stories-<browser>-<version>.zip   the file to upload to that browser's store
+ *   dist/storypeek-<browser>-<version>.zip         the file to upload to that browser's store
  *
  * Chrome and Edge take the manifest as written. Firefox gets a variant: an event page instead of a service worker,
  * an add-on id, a minimum version, and its declaration of the data that leaves the browser.
@@ -20,7 +20,7 @@ import zlib from "node:zlib";
 export const TARGETS = ["chrome", "edge", "firefox"];
 
 /** Permanent once the add-on is first submitted to Mozilla: don't change it afterwards. */
-export const FIREFOX_ID = "instaview-stories@instaviewstories.com";
+export const FIREFOX_ID = "storypeek@instaviewstories.com";
 
 /** What goes into a package. Everything else in extension/ (README, store text, artwork) stays out. */
 const PACKAGED = ["manifest.json", "src", "popup", "icons", "_locales"];
@@ -123,7 +123,7 @@ export function build(source, dist) {
       writeFileSync(file, data);
     }
     const { version } = JSON.parse(files.find((f) => f.name === "manifest.json").data.toString("utf8"));
-    const archive = path.join(dist, `instaview-stories-${target}-${version}.zip`);
+    const archive = path.join(dist, `storypeek-${target}-${version}.zip`);
     writeFileSync(archive, zip(files));
     return { target, folder, archive, files: files.length };
   });

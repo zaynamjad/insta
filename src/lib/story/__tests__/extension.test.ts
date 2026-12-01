@@ -150,9 +150,11 @@ describe("the package Chrome will load", () => {
     for (const key of used) expect(messages, key).toHaveProperty(key);
     expect(messages.name.message.length).toBeLessThanOrEqual(75);
     expect(messages.description.message.length).toBeLessThanOrEqual(132);
-    // The extension carries the website's brand; Chrome recommends at most 12 characters for the short name.
-    expect(messages.brand.message).toBe("InstaView Stories");
+    // Chrome recommends at most 12 characters for the short name.
+    expect(messages.brand.message).toBe("StoryPeek");
     expect(messages.name.message.startsWith(messages.brand.message)).toBe(true);
+    // Instagram asks other apps to keep its names out of theirs; it may appear in the description ("for Instagram").
+    for (const key of ["name", "shortName", "brand"]) expect(messages[key].message, key).not.toMatch(/insta|\bIG\b|gram/i);
     expect(messages.shortName.message.length).toBeLessThanOrEqual(12);
   });
 

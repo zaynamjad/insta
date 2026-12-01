@@ -1,15 +1,16 @@
-# InstaView Stories: browser extension
+# StoryPeek: browser extension
 
 One source folder for Chrome, Microsoft Edge and Firefox.
 
-A small companion to instaviewstories.com. It takes a username or an Instagram link and opens the website with that
+StoryPeek is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
 search already running (no Instagram login needed). For people who use instagram.com itself, it adds a **Download**
 button to stories, posts and reels, and an **Anonymous viewing** switch. The extension makes no requests to Instagram
 of its own; a download is the browser saving a file from Instagram's servers.
 
-The name is in `_locales/en/messages.json` (`name`, `shortName`, `brand`) with two fallback texts in
-`popup/popup.html`. It matches the website's brand. Note that Meta lists "Insta" among its trademarks, so the Chrome
-Web Store may reject the name or Meta may ask for it to be removed; if that happens, change it in those places.
+The name, **StoryPeek: Anonymous Story Viewer & Downloader**, is in `_locales/en/messages.json` (`name`,
+`shortName`, `brand`) with two fallback texts in `popup/popup.html`. It deliberately differs from the website's
+name: Instagram asks other apps not to use "Instagram", "Insta", "IG" or "Gram" in their names, and stores can reject
+or remove one that does. Instagram may appear in descriptions, as in "for Instagram".
 
 ## What it does
 
@@ -40,7 +41,7 @@ Which file to save:
 3. The background saves it with `chrome.downloads`, only from `*.cdninstagram.com` / `*.fbcdn.net` over https, named
    like `nasa_3700000000000000001.mp4` or `natgeo_DfdAEEIA6oP_2.mp4`.
 4. If no file is found (a video with no matching data, which is what an Instagram change would cause), the button
-   opens the website with that story or post instead and says "Opened in InstaView".
+   opens the website with that story or post instead and says "Opened in a new tab".
 
 Limits: it relies on Instagram's page layout (`<article>` for feed posts, `role="dialog"` for an open post) and data
 field names (`video_versions`, `image_versions2`, `carousel_media`, `items`), taken from public sources and tested only
@@ -81,7 +82,7 @@ npm run extension
 ```
 
 This writes, for each browser, an unpacked folder `dist/extension/<browser>/` and the upload file
-`dist/instaview-stories-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
+`dist/storypeek-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
 background script instead of a service worker, an add-on id, minimum version 140 and its data collection declaration
 (see `scripts/package-extension.mjs`).
 

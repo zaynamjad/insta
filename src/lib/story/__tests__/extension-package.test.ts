@@ -68,7 +68,7 @@ describe("the packages", () => {
 
   it("builds one zip per browser, named after it and the version", () => {
     expect(results.map((r) => r.target)).toEqual(TARGETS);
-    for (const r of results) expect(path.basename(r.archive)).toBe(`instaview-stories-${r.target}-${base.version}.zip`);
+    for (const r of results) expect(path.basename(r.archive)).toBe(`storypeek-${r.target}-${base.version}.zip`);
   });
 
   it.each(TARGETS)("%s: forward-slash paths, only extension files, intact contents matching the unpacked folder", (target) => {

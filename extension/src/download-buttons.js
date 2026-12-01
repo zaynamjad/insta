@@ -283,6 +283,6 @@
       // The extension was reloaded or updated since this tab opened.
     }
     if (!reply?.ok) return show(button, "error", text("downloadFailed", "Couldn't download"));
-    show(button, "done", choice.url ? text("downloadSaved", "Saved") : text("downloadOpened", "Opened in InstaView"));
+    show(button, "done", choice.url ? text("downloadSaved", "Saved") : text("downloadOpened", "Opened in a new tab"));
   }
 })();
