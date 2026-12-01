@@ -13,5 +13,18 @@
   },
   "menuLink": { "message": "View this link anonymously" },
   "menuPage": { "message": "View this page anonymously" },
-  "footer": { "message": "Public accounts only. No Instagram login. Not affiliated with Instagram." }
+  "anonymousTitle": { "message": "Anonymous viewing on Instagram" },
+  "anonymousHint": {
+    "message": "While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open."
+  },
+  "download": { "message": "Download" },
+  "downloadHint": { "message": "Save this photo or video" },
+  "downloadSaving": { "message": "Saving…" },
+  "downloadSaved": { "message": "Saved" },
+  "downloadOpened": { "message": "Opened in InstaView" },
+  "downloadFailed": { "message": "Couldn't download" },
+  "downloadMissing": { "message": "File not found" },
+  "enabled": { "message": "Enabled" },
+  "disabled": { "message": "Disabled" },
+  "footer": { "message": "Search covers public accounts only. Never asks for your password. Not affiliated with Instagram." }
 }

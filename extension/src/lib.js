@@ -65,6 +65,43 @@ export function parseInput(value) {
   return username(text);
 }
 
+// Instagram's photo and video servers: the only place the download button saves files from.
+const MEDIA_HOSTS = ["cdninstagram.com", "fbcdn.net"];
+const MEDIA_TYPE = /\.(mp4|mov|jpe?g|png|webp|heic|gif)$/i;
+
+function httpsHost(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? { url, host: url.hostname.toLowerCase() } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address, if it is an https file on Instagram's photo and video servers; otherwise null. */
+export function mediaUrl(value) {
+  const parsed = httpsHost(value);
+  return parsed && MEDIA_HOSTS.some((h) => parsed.host === h || parsed.host.endsWith(`.${h}`)) ? parsed.url.href : null;
+}
+
+/** True for an https page on instagram.com, the only place the download button runs. */
+export function isInstagramPage(value) {
+  const parsed = httpsHost(value);
+  return Boolean(parsed && (parsed.host === "instagram.com" || parsed.host.endsWith(".instagram.com")));
+}
+
+/** A file name the downloads folder accepts: letters, digits, dots, dashes and underscores, with a media type. */
+export function downloadName(name, url) {
+  const clean = String(name ?? "")
+    .replace(/[^A-Za-z0-9._-]+/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .replace(/^[._-]+/, "");
+  const type = MEDIA_TYPE.exec(clean);
+  const stem = (type ? clean.slice(0, -type[0].length) : clean).slice(0, 90) || "instagram";
+  const fallback = MEDIA_TYPE.exec(httpsHost(url)?.url.pathname ?? "")?.[0] ?? ".jpg";
+  return `${stem}${(type?.[0] ?? fallback).toLowerCase()}`;
+}
+
 /**
  * The website address that runs this search. The query goes after "#", which the browser never sends to the server,
  * so it stays out of server logs; the utm tag only says the visit came from the extension.

@@ -26,5 +26,18 @@
     "service_worker": "src/background.js",
     "type": "module"
   },
-  "permissions": ["activeTab", "contextMenus"]
+  "content_scripts": [
+    {
+      "matches": ["*://*.instagram.com/*"],
+      "js": ["src/seen-blocker.js", "src/media-capture.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["*://*.instagram.com/*"],
+      "js": ["src/seen-setting.js", "src/media.js", "src/download-buttons.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": ["activeTab", "contextMenus", "downloads", "storage"]
 }

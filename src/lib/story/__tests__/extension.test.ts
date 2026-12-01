@@ -112,12 +112,16 @@ describe("the package Chrome will load", () => {
   const manifest = JSON.parse(read("manifest.json"));
   const messages = JSON.parse(read("_locales/en/messages.json"));
 
-  it("is Manifest V3 with only the two permissions it needs: no site access, no scripts injected into pages", () => {
+  it("is Manifest V3 with only the permissions it needs, and scripts on instagram.com only", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.permissions).toEqual(["activeTab", "contextMenus"]);
-    for (const key of ["host_permissions", "optional_host_permissions", "content_scripts", "externally_connectable", "web_accessible_resources"]) {
+    expect(manifest.permissions).toEqual(["activeTab", "contextMenus", "downloads", "storage"]);
+    for (const key of ["host_permissions", "optional_host_permissions", "externally_connectable", "web_accessible_resources"]) {
       expect(manifest).not.toHaveProperty(key);
     }
+    expect(manifest.content_scripts).toEqual([
+      { matches: ["*://*.instagram.com/*"], js: ["src/seen-blocker.js", "src/media-capture.js"], run_at: "document_start", world: "MAIN" },
+      { matches: ["*://*.instagram.com/*"], js: ["src/seen-setting.js", "src/media.js", "src/download-buttons.js"], run_at: "document_start" },
+    ]);
   });
 
   it("every file it names exists, and each icon has the size it claims", () => {
@@ -127,18 +131,21 @@ describe("the package Chrome will load", () => {
       expect(png.subarray(1, 4).toString()).toBe("PNG");
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([Number(size), Number(size)]);
     }
-    for (const file of [manifest.action.default_popup, manifest.background.service_worker, "popup/popup.js", "popup/popup.css", "src/lib.js"]) {
+    const scripts: string[] = manifest.content_scripts.flatMap((entry: { js: string[] }) => entry.js);
+    for (const file of [manifest.action.default_popup, manifest.background.service_worker, "popup/popup.js", "popup/popup.css", "src/lib.js", ...scripts]) {
       expect(existsSync(path.join(ROOT, file))).toBe(true);
     }
   });
 
   it("every translated string it asks for exists, and the store limits are respected", () => {
-    const sources = ["manifest.json", "popup/popup.html", "popup/popup.js", "src/background.js"].map(read).join("\n");
+    const sources = ["manifest.json", "popup/popup.html", "popup/popup.js", "src/background.js", "src/download-buttons.js"].map(read).join("\n");
     const used = new Set([
       ...[...sources.matchAll(/__MSG_(\w+)__/g)].map((m) => m[1]),
       ...[...sources.matchAll(/data-i18n="(\w+)"/g)].map((m) => m[1]),
       ...[...sources.matchAll(/getMessage\("(\w+)"/g)].map((m) => m[1]),
+      ...[...sources.matchAll(/\btext\("(\w+)"/g)].map((m) => m[1]),
     ]);
+    expect(used).toContain("downloadSaved");
     expect(used.size).toBeGreaterThan(5);
     for (const key of used) expect(messages, key).toHaveProperty(key);
     expect(messages.name.message.length).toBeLessThanOrEqual(75);
@@ -152,6 +159,14 @@ describe("the package Chrome will load", () => {
   it("runs no remote code and talks to no server of its own", () => {
     const code = ["popup/popup.html", "popup/popup.js", "src/background.js", "src/lib.js"].map(read).join("\n");
     expect(code).not.toMatch(/\beval\(|new Function|<script[^>]+src="https?:|fetch\(|XMLHttpRequest|sendBeacon/);
+    // The instagram.com scripts wrap the page's own requests, so they name fetch, but have no address to call. The
+    // only address they write is instagram.com's, as a search for the website.
+    const injected = ["src/seen-blocker.js", "src/seen-setting.js", "src/media-capture.js", "src/media.js", "src/download-buttons.js"]
+      .map(read)
+      .join("\n")
+      .replaceAll("https://www.instagram.com/", "");
+    expect(injected).not.toMatch(/\beval\(|new Function|https?:\/\/|sendBeacon|WebSocket|new XMLHttpRequest/);
+    expect(read("src/download-buttons.js")).not.toMatch(/\bfetch\(/);
   });
 });
 
@@ -167,7 +182,7 @@ describe("the right-click menu", () => {
     let onInstalled: () => void = () => {};
     let onClicked: (info: Record<string, string>) => void = () => {};
     vi.stubGlobal("chrome", {
-      runtime: { onInstalled: { addListener: (fn: () => void) => (onInstalled = fn) } },
+      runtime: { onInstalled: { addListener: (fn: () => void) => (onInstalled = fn) }, onMessage: { addListener() {} } },
       i18n: { getMessage: (key: string) => key },
       contextMenus: {
         removeAll: (done: () => void) => done(),

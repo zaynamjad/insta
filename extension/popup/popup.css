@@ -5,6 +5,7 @@
   --border: #e7e3ee;
   --field: #f7f5fb;
   --accent: #7c3aed;
+  --on: #047857;
   color-scheme: light dark;
 }
 
@@ -16,6 +17,7 @@
     --border: #2a2435;
     --field: #1c1826;
     --accent: #b79cff;
+    --on: #34d399;
   }
 }
 
@@ -88,6 +90,79 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.anonymous {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--field);
+  padding: 12px;
+}
+
+.anonymous-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.state {
+  min-height: 1.45em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.state.on {
+  color: var(--on);
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  background: #8b8598;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+
+.switch[aria-checked="true"] {
+  background: #059669;
+}
+
+.switch[aria-checked="true"]::after {
+  transform: translateX(20px);
+}
+
+.switch:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .primary {

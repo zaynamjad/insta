@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "extension": "node scripts/package-extension.mjs",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",

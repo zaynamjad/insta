@@ -103,6 +103,10 @@ describe("the privacy policy page", () => {
     expect(strings.extensionText5).toContain("Chrome Web Store User Data Policy, including the Limited Use requirements");
   });
 
+  it("names every browser the extension is built for", () => {
+    for (const browser of ["Chrome", "Microsoft Edge", "Firefox"]) expect(strings.extensionText1).toContain(browser);
+  });
+
   it("names every analytics service the site loads", () => {
     const layout = read("src/app/[locale]/layout.tsx");
     const shown = Object.entries(strings)
@@ -116,7 +120,13 @@ describe("the privacy policy page", () => {
 
   it("says what the extension may do, matching its permissions", () => {
     const manifest = JSON.parse(read("extension/manifest.json"));
-    expect(manifest.permissions).toEqual(["activeTab", "contextMenus"]);
-    expect(strings.extensionText4).toMatch(/does not ask for your Instagram login.*stores nothing/);
+    expect(manifest.permissions).toEqual(["activeTab", "contextMenus", "downloads", "storage"]);
+    expect(strings.extensionText4).toMatch(/does not ask for your Instagram login.*stores only your on\/off choice/);
+    // It runs scripts on instagram.com, so the policy has to say what they look at.
+    expect(manifest.content_scripts.flatMap((entry: { matches: string[] }) => entry.matches)).toEqual(["*://*.instagram.com/*", "*://*.instagram.com/*"]);
+    expect(strings.extensionText2).toMatch(/On instagram\.com.*inside your browser.*requests/);
+    // And what the Download button reads and where the file comes from.
+    expect(strings.extensionText1).toContain("Download button");
+    expect(strings.extensionText2).toMatch(/photo and video details.*directly from Instagram's servers/);
   });
 });

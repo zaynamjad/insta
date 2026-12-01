@@ -16,6 +16,17 @@
     </header>
 
     <main>
+      <section class="anonymous">
+        <div class="anonymous-row">
+          <div>
+            <h2 id="anonymous-title" data-i18n="anonymousTitle">Anonymous viewing on Instagram</h2>
+            <p id="anonymous-state" class="state" aria-live="polite"></p>
+          </div>
+          <button id="anonymous" type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="anonymous-title" aria-describedby="anonymous-hint" disabled></button>
+        </div>
+        <p id="anonymous-hint" class="hint" data-i18n="anonymousHint">While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open.</p>
+      </section>
+
       <button id="current" type="button" class="current" hidden></button>
 
       <form id="search" novalidate>
@@ -26,7 +37,7 @@
       </form>
     </main>
 
-    <footer data-i18n="footer">Public accounts only. No Instagram login. Not affiliated with Instagram.</footer>
+    <footer data-i18n="footer">Search covers public accounts only. Never asks for your password. Not affiliated with Instagram.</footer>
 
     <script type="module" src="popup.js"></script>
   </body>
