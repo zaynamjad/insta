@@ -1,9 +1,10 @@
 // The Download button on instagram.com. Every story, post and reel photo or video on screen gets one; pressing it
-// saves that file with the browser's downloads, straight from Instagram's servers.
+// opens that file on the website's download page (instaviewstories.com/download/) in a new tab, where it plays and
+// downloads. The button wears the website's colours.
 //
 // To know which file is shown, this reads the media details the page loads: media-capture.js passes on Instagram's
 // responses, and the data embedded in the page is read here. media.js does the matching. When the file can't be
-// found (Instagram changed something), the button opens the website with that story or post instead.
+// found (Instagram changed something), the button opens the website's search with that story or post instead.
 //
 // The buttons sit in a layer of their own over the page, so Instagram's page code never sees their clicks.
 (() => {
@@ -12,21 +13,23 @@
   const library = new Library();
   // Smaller pictures are avatars, thumbnails and icons.
   const MIN_SIZE = 200;
+  // The website's download icon and brand gradient (its --brand-start, --brand-mid and --brand-end colours).
   const ICON =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>';
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>';
   const STYLE = `
     button {
       position: fixed; top: 0; left: 0; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box;
-      height: 32px; margin: 0; padding: 0 12px 0 10px; border: 0; border-radius: 999px;
-      background: rgba(15, 15, 20, 0.72); color: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+      height: 32px; margin: 0; padding: 0 13px 0 10px; border: 0; border-radius: 999px;
+      background: linear-gradient(135deg, #6d28d9, #c026d3, #f97316); color: #fff;
+      box-shadow: 0 2px 10px rgba(109, 40, 217, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
       font: 600 13px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: 0;
-      cursor: pointer; pointer-events: auto; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      cursor: pointer; pointer-events: auto; transition: filter 0.15s, transform 0.15s;
     }
-    button:hover { background: rgba(15, 15, 20, 0.9); }
+    button:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    button:active { transform: none; }
     button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-    button[data-state="busy"] { cursor: progress; }
-    button[data-state="done"] { background: rgba(4, 120, 87, 0.92); }
-    button[data-state="error"] { background: rgba(185, 28, 28, 0.92); }
+    button[data-state="busy"] { cursor: progress; opacity: 0.85; }
+    button[data-state="error"] { background: #b91c1c; }
     svg { width: 16px; height: 16px; flex: none; }
   `;
 
@@ -167,7 +170,7 @@
     if (button) return button;
     button = document.createElement("button");
     button.type = "button";
-    button.title = text("downloadHint", "Save this photo or video");
+    button.title = text("downloadHint", "Open this photo or video on instaviewstories.com to download it");
     button.innerHTML = ICON;
     const label = document.createElement("span");
     label.textContent = text("download", "Download");
@@ -235,7 +238,7 @@
   }
   requestAnimationFrame(frame);
 
-  // --- Saving -----------------------------------------------------------------------------------------------------
+  // --- Opening the download page ----------------------------------------------------------------------------------
 
   function filesOf(element, isVideo) {
     const urls = [];
@@ -275,14 +278,16 @@
       src: isVideo ? element.currentSrc || element.src : imageSource(element),
     });
     if (!choice) return show(button, "error", text("downloadMissing", "File not found"));
-    show(button, "busy", text("downloadSaving", "Saving…"));
+    show(button, "busy", text("downloadOpening", "Opening…"));
     let reply = null;
     try {
-      reply = await api.runtime.sendMessage(choice.url ? { type: "download", url: choice.url, filename: choice.filename } : { type: "view", query: choice.view });
+      reply = await api.runtime.sendMessage(
+        choice.url ? { type: "download", url: choice.url, kind: choice.kind, filename: choice.filename } : { type: "view", query: choice.view },
+      );
     } catch {
       // The extension was reloaded or updated since this tab opened.
     }
-    if (!reply?.ok) return show(button, "error", text("downloadFailed", "Couldn't download"));
-    show(button, "done", choice.url ? text("downloadSaved", "Saved") : text("downloadOpened", "Opened in a new tab"));
+    if (!reply?.ok) return show(button, "error", text("downloadFailed", "Couldn't open it"));
+    show(button, "done", text("downloadOpened", "Opened in a new tab"));
   }
 })();

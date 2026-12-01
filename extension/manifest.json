@@ -39,5 +39,5 @@
       "run_at": "document_start"
     }
   ],
-  "permissions": ["activeTab", "contextMenus", "downloads", "storage"]
+  "permissions": ["activeTab", "contextMenus", "storage"]
 }

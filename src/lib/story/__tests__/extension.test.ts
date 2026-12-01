@@ -114,7 +114,7 @@ describe("the package Chrome will load", () => {
 
   it("is Manifest V3 with only the permissions it needs, and scripts on instagram.com only", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.permissions).toEqual(["activeTab", "contextMenus", "downloads", "storage"]);
+    expect(manifest.permissions).toEqual(["activeTab", "contextMenus", "storage"]);
     for (const key of ["host_permissions", "optional_host_permissions", "externally_connectable", "web_accessible_resources"]) {
       expect(manifest).not.toHaveProperty(key);
     }
@@ -145,7 +145,7 @@ describe("the package Chrome will load", () => {
       ...[...sources.matchAll(/getMessage\("(\w+)"/g)].map((m) => m[1]),
       ...[...sources.matchAll(/\btext\("(\w+)"/g)].map((m) => m[1]),
     ]);
-    expect(used).toContain("downloadSaved");
+    expect(used).toContain("downloadOpened");
     expect(used.size).toBeGreaterThan(5);
     for (const key of used) expect(messages, key).toHaveProperty(key);
     expect(messages.name.message.length).toBeLessThanOrEqual(75);

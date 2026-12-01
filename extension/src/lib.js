@@ -65,7 +65,7 @@ export function parseInput(value) {
   return username(text);
 }
 
-// Instagram's photo and video servers: the only place the download button saves files from.
+// Instagram's photo and video servers: the only files the Download button hands to the website.
 const MEDIA_HOSTS = ["cdninstagram.com", "fbcdn.net"];
 const MEDIA_TYPE = /\.(mp4|mov|jpe?g|png|webp|heic|gif)$/i;
 
@@ -108,4 +108,16 @@ export function downloadName(name, url) {
  */
 export function buildViewUrl(query) {
   return `${SITE_URL}?utm_source=extension#q=${encodeURIComponent(query)}`;
+}
+
+/**
+ * The website's download page for one photo or video, or null when the file isn't on Instagram's servers. Like a
+ * search, the file's address and name go after "#", so they never reach the server with the page request; the page
+ * reads them in the browser (see the website's src/lib/story/media-link.ts, which reads this format).
+ */
+export function buildDownloadUrl(url, kind, filename) {
+  const media = mediaUrl(url);
+  if (!media) return null;
+  const fragment = new URLSearchParams({ media, kind: kind === "video" ? "video" : "image", name: downloadName(filename, media) });
+  return `${SITE_URL}download/?utm_source=extension#${fragment}`;
 }

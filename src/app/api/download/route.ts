@@ -1,23 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkClientRateLimit } from "@/lib/story/rate-limit";
 import { getClientIp } from "@/lib/story/request-guards";
+import { fileStem, instagramMediaUrl } from "@/lib/story/media-proxy";
 
 export const runtime = "nodejs";
 
 const FETCH_TIMEOUT_MS = 20_000;
 const MAX_DOWNLOAD_BYTES = 60_000_000; // generous headroom for a short story/reel video
 
+/** The saved file's type, from what Instagram says it sent. */
+function extensionFor(contentType: string): string {
+  if (contentType.includes("video")) return "mp4";
+  return /^image\/(png|webp|gif|heic|avif)\b/i.exec(contentType)?.[1].toLowerCase() ?? "jpg";
+}
+
 /**
- * Instagram CDN hostnames only. Two uses: (1) downloads — add a
+ * Instagram CDN files only (`instagramMediaUrl`). Two uses: (1) downloads — add a
  * Content-Disposition header so the browser saves a file instead of
  * navigating to it, since the `download` attribute isn't honored
- * cross-origin; (2) `inline=1` — serve an image back for display when the
- * CDN won't let the browser load it directly (see the `inline` comment
- * below). It must never become a general-purpose URL fetcher: the
- * allowlist is this route's entire SSRF boundary.
+ * cross-origin; `name` sets the saved file's name; (2) `inline=1` — serve an
+ * image back for display when the CDN won't let the browser load it directly
+ * (see the `inline` comment below). It must never become a general-purpose
+ * URL fetcher: the host allowlist is this route's entire SSRF boundary.
  */
-const ALLOWED_HOST_PATTERN = /^([a-z0-9-]+\.)+(cdninstagram\.com|fbcdn\.net)$/i;
-
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
   const inline = req.nextUrl.searchParams.get("inline") === "1";
@@ -38,14 +43,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing url parameter." }, { status: 400 });
   }
 
-  let target: URL;
-  try {
-    target = new URL(rawUrl);
-  } catch {
-    return NextResponse.json({ error: "Invalid url parameter." }, { status: 400 });
-  }
-
-  if (target.protocol !== "https:" || !ALLOWED_HOST_PATTERN.test(target.hostname)) {
+  const target = instagramMediaUrl(rawUrl);
+  if (!target) {
     return NextResponse.json({ error: "Only Instagram media URLs can be downloaded." }, { status: 400 });
   }
 
@@ -67,8 +66,8 @@ export async function GET(req: NextRequest) {
   }
 
   const contentType = upstream.headers.get("content-type") ?? "application/octet-stream";
-  const extension = contentType.includes("video") ? "mp4" : "jpg";
-  const filename = `instagram-${Date.now()}.${extension}`;
+  const name = fileStem(req.nextUrl.searchParams.get("name")) ?? `instagram-${Date.now()}`;
+  const filename = `${name}.${extensionFor(contentType)}`;
 
   if (inline && !contentType.startsWith("image/")) {
     return NextResponse.json({ error: "inline mode only supports image responses." }, { status: 400 });

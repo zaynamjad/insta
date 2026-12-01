@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildViewUrl, downloadName, isInstagramPage, mediaUrl } from "../../../../extension/src/lib.js";
+import { buildDownloadUrl, buildViewUrl, downloadName, isInstagramPage, mediaUrl } from "../../../../extension/src/lib.js";
+import { readMediaLink } from "../media-link";
 
 const ROOT = path.resolve(__dirname, "../../../../extension");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
@@ -30,7 +31,7 @@ type Media = {
   fileOf(value: string): string | null;
   pageOf(href: string): Page;
   parsePayload(text: unknown): unknown[];
-  resolve(library: Library, input: Input): { url?: string; filename?: string; view?: string } | null;
+  resolve(library: Library, input: Input): { url?: string; kind?: string; filename?: string; view?: string } | null;
 };
 
 /** media.js as the content script loads it; it defines InstaViewMedia on the global object it is given. */
@@ -241,24 +242,25 @@ describe("where the page is", () => {
   });
 });
 
-describe("which file a button saves", () => {
+describe("which file a button opens", () => {
   const story = media.pageOf("https://www.instagram.com/stories/nasa/3700000000000000001/");
   const lib = library(STORIES, CAROUSEL, LEGACY);
 
   it("a story video, from the story id in the address", () => {
     expect(media.resolve(lib, { page: story, isVideo: true, src: "blob:https://www.instagram.com/1" })).toEqual({
       url: `${VID}/story1_hd.mp4?efg=2`,
+      kind: "video",
       filename: "nasa_3700000000000000001.mp4",
     });
   });
 
   it("a story photo, from its own file", () => {
     const page = media.pageOf("https://www.instagram.com/stories/nasa/3700000000000000002/");
-    expect(media.resolve(lib, { page, files: ["story2_n.jpg"], src: `${IMG}/story2_n.jpg?small` })).toEqual({ url: `${IMG}/story2_n.jpg`, filename: "nasa_3700000000000000002.jpg" });
+    expect(media.resolve(lib, { page, files: ["story2_n.jpg"], src: `${IMG}/story2_n.jpg?small` })).toEqual({ url: `${IMG}/story2_n.jpg`, kind: "image", filename: "nasa_3700000000000000002.jpg" });
   });
 
-  it("a story video still showing its cover picture saves the video", () => {
-    expect(media.resolve(lib, { page: story, files: ["story3_n.jpg"] })).toMatchObject({ url: `${VID}/story3.mp4` });
+  it("a story video still showing its cover picture opens the video", () => {
+    expect(media.resolve(lib, { page: story, files: ["story3_n.jpg"] })).toMatchObject({ url: `${VID}/story3.mp4`, kind: "video" });
   });
 
   it("a story video when the address has no story id, by its length", () => {
@@ -269,7 +271,7 @@ describe("which file a button saves", () => {
 
   it("the carousel slide named in the address", () => {
     const page = media.pageOf("https://www.instagram.com/p/DfdAEEIA6oP/?img_index=3");
-    expect(media.resolve(lib, { page, isVideo: true })).toEqual({ url: `${VID}/slide3.mp4`, filename: "natgeo_DfdAEEIA6oP_3.mp4" });
+    expect(media.resolve(lib, { page, isVideo: true })).toEqual({ url: `${VID}/slide3.mp4`, kind: "video", filename: "natgeo_DfdAEEIA6oP_3.mp4" });
   });
 
   it("a feed post's video, from the post's own link and the video's length", () => {
@@ -281,20 +283,21 @@ describe("which file a button saves", () => {
 
   it("a carousel photo, from its own file", () => {
     const page = media.pageOf("https://www.instagram.com/");
-    expect(media.resolve(lib, { page, files: ["slide1_n.jpg"], articleCode: "DfdAEEIA6oP" })).toEqual({ url: `${IMG}/slide1_n.jpg`, filename: "natgeo_DfdAEEIA6oP_1.jpg" });
+    expect(media.resolve(lib, { page, files: ["slide1_n.jpg"], articleCode: "DfdAEEIA6oP" })).toEqual({ url: `${IMG}/slide1_n.jpg`, kind: "image", filename: "natgeo_DfdAEEIA6oP_1.jpg" });
   });
 
   it("a video that plays from a real address", () => {
     const page = media.pageOf("https://www.instagram.com/reel/CoLdOldOne1/");
-    expect(media.resolve(lib, { page, isVideo: true })).toEqual({ url: `${VID}/old.mp4`, filename: "nasa_CoLdOldOne1.mp4" });
+    expect(media.resolve(lib, { page, isVideo: true })).toEqual({ url: `${VID}/old.mp4`, kind: "video", filename: "nasa_CoLdOldOne1.mp4" });
     const unknown = media.pageOf("https://www.instagram.com/reel/UnknownCode1/");
-    expect(media.resolve(lib, { page: unknown, isVideo: true, src: `${VID}/direct.mp4?x=1` })).toEqual({ url: `${VID}/direct.mp4?x=1`, filename: "instagram_UnknownCode1.mp4" });
+    expect(media.resolve(lib, { page: unknown, isVideo: true, src: `${VID}/direct.mp4?x=1` })).toEqual({ url: `${VID}/direct.mp4?x=1`, kind: "video", filename: "instagram_UnknownCode1.mp4" });
   });
 
   it("a photo nothing is known about: the picture shown, at its biggest size", () => {
     const page = media.pageOf("https://www.instagram.com/");
     expect(media.resolve(lib, { page, files: ["new_n.jpg"], src: `${IMG}/new_n.jpg?s=1080`, articleCode: "NewPost123" })).toEqual({
       url: `${IMG}/new_n.jpg?s=1080`,
+      kind: "image",
       filename: "instagram_NewPost123.jpg",
     });
   });
@@ -388,13 +391,12 @@ describe("the background's part", () => {
 
   async function load() {
     let onMessage: Listener = () => false;
-    const downloads: Record<string, unknown>[] = [];
-    const tabs: Record<string, unknown>[] = [];
+    const tabs: { url: string; index?: number }[] = [];
+    // No `downloads` here: the extension no longer has that permission, so touching it would throw.
     vi.stubGlobal("chrome", {
       runtime: { id: "ours", onInstalled: { addListener() {} }, onMessage: { addListener: (fn: Listener) => (onMessage = fn) } },
       contextMenus: { onClicked: { addListener() {} } },
-      downloads: { download: (options: Record<string, unknown>, done: (id: number) => void) => (downloads.push(options), done(7)) },
-      tabs: { create: (options: Record<string, unknown>) => tabs.push(options) },
+      tabs: { create: (options: { url: string; index?: number }) => tabs.push(options) },
     });
     await import("../../../../extension/src/background.js");
     const ask = (message: unknown, sender: Record<string, unknown> = { id: "ours", url: "https://www.instagram.com/stories/nasa/", tab: { index: 4 } }) => {
@@ -402,26 +404,32 @@ describe("the background's part", () => {
       const async = onMessage(message, sender, (answer) => answers.push(answer));
       return { async, answers };
     };
-    return { ask, downloads, tabs };
+    return { ask, tabs };
   }
 
-  it("saves an Instagram file under a safe name", async () => {
-    const { ask, downloads } = await load();
-    expect(ask({ type: "download", url: `${VID}/story1_hd.mp4?efg=2`, filename: "nasa_37.mp4" })).toEqual({ async: true, answers: [{ ok: true }] });
-    expect(ask({ type: "download", url: `${IMG}/a_n.jpg`, filename: "../../evil name.exe" }).answers).toEqual([{ ok: true }]);
-    expect(downloads).toEqual([
-      { url: `${VID}/story1_hd.mp4?efg=2`, filename: "nasa_37.mp4", conflictAction: "uniquify" },
-      { url: `${IMG}/a_n.jpg`, filename: "evil_name.exe.jpg", conflictAction: "uniquify" },
+  it("opens an Instagram file on the website's download page, next to Instagram's tab", async () => {
+    const { ask, tabs } = await load();
+    expect(ask({ type: "download", url: `${VID}/story1_hd.mp4?efg=2`, kind: "video", filename: "nasa_37.mp4" })).toEqual({ async: false, answers: [{ ok: true }] });
+    expect(ask({ type: "download", url: `${IMG}/a_n.jpg`, kind: "image", filename: "../../evil name.exe" }).answers).toEqual([{ ok: true }]);
+    expect(tabs).toEqual([
+      { url: buildDownloadUrl(`${VID}/story1_hd.mp4?efg=2`, "video", "nasa_37.mp4"), index: 5 },
+      { url: buildDownloadUrl(`${IMG}/a_n.jpg`, "image", "evil_name.exe.jpg"), index: 5 },
+    ]);
+    // What the download page reads back from those addresses.
+    expect(tabs.map((tab) => readMediaLink(new URL(tab.url).hash))).toEqual([
+      { url: `${VID}/story1_hd.mp4?efg=2`, kind: "video", name: "nasa_37" },
+      { url: `${IMG}/a_n.jpg`, kind: "image", name: "evil_name.exe" },
     ]);
   });
 
   it("refuses files from elsewhere, and requests that aren't from our script on instagram.com", async () => {
-    const { ask, downloads, tabs } = await load();
-    expect(ask({ type: "download", url: "https://evil.example/a.mp4", filename: "a.mp4" }).answers).toEqual([{ ok: false }]);
+    const { ask, tabs } = await load();
+    expect(ask({ type: "download", url: "https://evil.example/a.mp4", kind: "video", filename: "a.mp4" }).answers).toEqual([{ ok: false }]);
     expect(ask({ type: "download", url: `${VID}/a.mp4` }, { id: "someone-else", url: "https://www.instagram.com/" }).answers).toEqual([]);
     expect(ask({ type: "download", url: `${VID}/a.mp4` }, { id: "ours", url: "https://evil.example/" }).answers).toEqual([]);
     expect(ask({ type: "view", query: "nasa" }, { id: "ours", url: "https://evil.example/" }).answers).toEqual([]);
-    expect([downloads, tabs]).toEqual([[], []]);
+    expect(ask({ type: "something-else" }).answers).toEqual([]);
+    expect(tabs).toEqual([]);
   });
 
   it("opens the website with the story or post when the file wasn't found", async () => {
@@ -444,6 +452,20 @@ describe("address checks shared with the background", () => {
   it("isInstagramPage", () => {
     expect(isInstagramPage("https://www.instagram.com/p/x/")).toBe(true);
     for (const url of ["http://www.instagram.com/", "https://instagram.com.evil.example/", "https://notinstagram.com/", undefined]) expect(isInstagramPage(url as string)).toBe(false);
+  });
+
+  it("buildDownloadUrl: the website's download page, with the file only after the #", () => {
+    const url = new URL(buildDownloadUrl(`${VID}/a.mp4?efg=x&oh=1`, "video", "nasa_1.mp4")!);
+    expect(`${url.origin}${url.pathname}`).toBe("https://instaviewstories.com/download/");
+    expect(url.search).toBe("?utm_source=extension");
+    expect([...new URLSearchParams(url.hash.slice(1))]).toEqual([
+      ["media", `${VID}/a.mp4?efg=x&oh=1`],
+      ["kind", "video"],
+      ["name", "nasa_1.mp4"],
+    ]);
+    expect(buildDownloadUrl(`${IMG}/a.jpg`, "anything", "")).toContain("&kind=image&name=instagram.jpg");
+    expect(buildDownloadUrl("https://evil.example/a.mp4", "video", "a.mp4")).toBeNull();
+    expect(buildDownloadUrl(undefined as unknown as string, "video", "a.mp4")).toBeNull();
   });
 
   it("downloadName keeps names short, plain and typed", () => {

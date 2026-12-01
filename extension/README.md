@@ -4,8 +4,8 @@ One source folder for Chrome, Microsoft Edge and Firefox.
 
 StoryPeek is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
 search already running (no Instagram login needed). For people who use instagram.com itself, it adds a **Download**
-button to stories, posts and reels, and an **Anonymous viewing** switch. The extension makes no requests to Instagram
-of its own; a download is the browser saving a file from Instagram's servers.
+button to stories, posts and reels, which opens that photo or video on the website's download page, and an
+**Anonymous viewing** switch. The extension makes no requests to Instagram of its own.
 
 The name, **StoryPeek: Anonymous Story Viewer & Downloader**, is in `_locales/en/messages.json` (`name`,
 `shortName`, `brand`) with two fallback texts in `popup/popup.html`. It deliberately differs from the website's
@@ -21,8 +21,8 @@ or remove one that does. Instagram may appear in descriptions, as in "for Instag
   reaches the server's request logs. The website reads it (`src/lib/story/deep-link.ts`) and runs the search.
 - **Anonymous viewing** (popup switch, on until turned off): on instagram.com, the page's "story seen" report is
   answered inside the browser and never sent. See below.
-- **Download button** on instagram.com: appears on every story, post and reel photo or video on screen and saves it
-  with the browser's downloads. See below.
+- **Download button** on instagram.com: appears on every story, post and reel photo or video on screen, in the
+  website's colours, and opens that file on `https://instaviewstories.com/download/`. See below.
 
 ## Download button
 
@@ -30,7 +30,7 @@ Shown on stories and highlights (top right, below the story's own controls; only
 reels (top left), and on posts in the home feed. Not on profile grids, explore, messages, profile pictures or anything
 smaller than 200 pixels. While a post is open over the feed, only the open post has one.
 
-Which file to save:
+Which file to open:
 
 1. `src/media-capture.js` runs inside the page and passes copies of Instagram's data responses (`/graphql/query`,
    `/api/graphql`, `/api/v1/`) that describe photos or videos to the extension's side of the page. Nothing is changed.
@@ -38,10 +38,17 @@ Which file to save:
 2. `src/media.js` matches what is on screen to that data: a photo by its file name; a video (which plays from an
    internal `blob:` address) by the story id in the address, the post's code (from the address or the post's own
    link) and `img_index` for carousel slides, or failing those by its length. It picks the largest version.
-3. The background saves it with `chrome.downloads`, only from `*.cdninstagram.com` / `*.fbcdn.net` over https, named
-   like `nasa_3700000000000000001.mp4` or `natgeo_DfdAEEIA6oP_2.mp4`.
+3. The background opens the website's download page in a new tab next to Instagram's:
+   `https://instaviewstories.com/download/?utm_source=extension#media=<file>&kind=video&name=nasa_3700000000000000001.mp4`
+   (`buildDownloadUrl` in `src/lib.js`), only for `*.cdninstagram.com` / `*.fbcdn.net` files over https. As with a
+   search, the part after `#` never reaches the server with the page request. The page (`src/app/[locale]/download/`,
+   reading `src/lib/story/media-link.ts`) shows the photo or video, and its Download button saves it through the
+   website's `/api/download`, named like `nasa_3700000000000000001.mp4` or `natgeo_DfdAEEIA6oP_2.mp4`.
 4. If no file is found (a video with no matching data, which is what an Instagram change would cause), the button
-   opens the website with that story or post instead and says "Opened in a new tab".
+   opens the website's search with that story or post instead.
+
+The button says "Opened in a new tab" either way. Instagram's file addresses expire after a while, so the download
+page is for using right away; an old one says to press Download on Instagram again.
 
 Limits: it relies on Instagram's page layout (`<article>` for feed posts, `role="dialog"` for an open post) and data
 field names (`video_versions`, `image_versions2`, `carousel_media`, `items`), taken from public sources and tested only
@@ -69,7 +76,6 @@ named like `PolarisStoriesV3SeenMutation` / `PolarisAPIReelSeenMutation` (in the
 | --- | --- |
 | `activeTab` | read the address of the current tab, only when the visitor opens the popup |
 | `contextMenus` | the two right-click menu items |
-| `downloads` | save the photo or video the visitor chose, from Instagram's servers |
 | `storage` | remember whether anonymous viewing is on |
 | scripts on `*://*.instagram.com/*` | stop the "story seen" report and show the Download buttons; the browser shows this as access to instagram.com |
 

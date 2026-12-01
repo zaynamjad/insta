@@ -24,10 +24,10 @@ View public stories, posts and highlights for Instagram on the web, anonymously.
 **Detailed description**
 
 ```
-Look at public Instagram stories without signing in. StoryPeek is a shortcut to our website, InstaView Stories: choose who you want to look at, and the site opens with that search already running. If you use instagram.com itself, it adds a Download button to stories, posts and reels, and its anonymous viewing switch stops the site from being told you watched a story.
+Look at public Instagram stories without signing in. StoryPeek is a shortcut to our website, InstaView Stories: choose who you want to look at, and the site opens with that search already running. If you use instagram.com itself, it adds a Download button to stories, posts and reels that opens the photo or video on our website, ready to save, and its anonymous viewing switch stops the site from being told you watched a story.
 
 WHAT YOU CAN DO
-• Save a story, post or reel with one click: a Download button appears on each photo and video on instagram.com.
+• Save a story, post or reel: a Download button appears on each photo and video on instagram.com and opens it on our download page.
 • Watch stories on instagram.com without appearing as a viewer, while anonymous viewing is on.
 • Click the icon, type a username or paste a link, and press View stories.
 • On a profile or post? Open the extension to view it with one click.
@@ -37,11 +37,11 @@ WHAT YOU CAN DO
 WHY USE IT
 • The website needs no Instagram login. The extension never asks for your password and never collects your cookies.
 • Stories you watch on the website don't use your account, so you don't appear in a viewer list.
-• Few permissions: the current tab's address when you open it, its right-click menu items, saving the files you choose, your on/off choice, and access to instagram.com for the Download button and anonymous viewing.
+• Few permissions: the current tab's address when you open it, its right-click menu items, your on/off choice, and access to instagram.com for the Download button and anonymous viewing.
 • No ads or analytics code inside the extension. The only thing stored is your on/off choice.
 
 HOW IT WORKS
-Search results are shown on instaviewstories.com, not inside the extension. The username or link you choose is sent to the website so that it can fetch the public content. Downloads and anonymous viewing work entirely in your browser: the file is saved straight from Instagram's servers, and anonymous viewing stops the one request instagram.com uses to report a story as seen.
+Search results are shown on instaviewstories.com, not inside the extension. The username or link you choose is sent to the website so that it can fetch the public content. When you press Download, the address of that one photo or video is sent to our download page, which shows it and saves it for you. Anonymous viewing works entirely in your browser: it stops the one request instagram.com uses to report a story as seen.
 
 GOOD TO KNOW
 • Website search covers public accounts only.
@@ -92,12 +92,6 @@ When the user opens the popup, the extension reads the address of the current ta
 Adds two right-click items on instagram.com, "View this link anonymously" and "View this page anonymously". Choosing one opens our website for the address that was clicked.
 ```
 
-**Permission justification: downloads**
-
-```
-When the user presses the Download button on a story, post or reel on instagram.com, the extension saves that photo or video with the browser's downloads, directly from Instagram's servers. Nothing is downloaded without that click.
-```
-
 **Permission justification: storage**
 
 ```
@@ -107,13 +101,13 @@ Remembers one setting: whether anonymous viewing is switched on.
 **Permission justification: host permission** (asked because of the content scripts on `*://*.instagram.com/*`)
 
 ```
-Content scripts on instagram.com do two things, inside the browser. They show a Download button on stories, posts and reels; to know which file is on screen, they read the photo and video details the page receives from Instagram. And while anonymous viewing is on, they stop the single request the page uses to report that the user has watched a story, identified by the address and name of the page's outgoing requests. No request or response is changed apart from that one, and nothing is collected, stored or sent to us.
+Content scripts on instagram.com do two things, inside the browser. They show a Download button on stories, posts and reels; to know which file is on screen, they read the photo and video details the page receives from Instagram. And while anonymous viewing is on, they stop the single request the page uses to report that the user has watched a story, identified by the address and name of the page's outgoing requests. No request or response is changed apart from that one, and nothing is collected or stored. Only when the user presses a Download button is the address of that one photo or video sent to our website's download page.
 ```
 
 **Remote code:** "No, I am not using remote code."
 
 **Data usage:** tick **Web history** and nothing else. The extension passes the Instagram address or username the user
-chooses to our website. It collects nothing else. (Google's documentation doesn't print the checkbox list, so check
+chooses, or the address of the photo or video they press Download on, to our website. It collects nothing else. (Google's documentation doesn't print the checkbox list, so check
 the wording on screen. If a reviewer treats the website's own handling of visitors as part of the extension, the
 extra box would be **Location**, which includes the IP address.)
 
@@ -133,7 +127,7 @@ No account or login is needed.
 1. Click the toolbar icon, type nasa and press "View stories". A tab opens on instaviewstories.com with the results.
 2. Open https://www.instagram.com/nasa/ and click the toolbar icon. A button "View @nasa from this tab" appears.
 3. On instagram.com, right-click a profile link and choose "View this link anonymously".
-4. Sign in to instagram.com, open a public account's story, post or reel, and press the Download button on it. The photo or video is saved to the Downloads folder.
+4. Sign in to instagram.com, open a public account's story, post or reel, and press the Download button on it. A tab opens on instaviewstories.com/download/ showing that photo or video; press Download there to save it.
 5. Anonymous viewing needs two Instagram test accounts. With the switch in the popup on, sign in as the first, reload the tab and watch a story posted by the second. The second account's viewer list does not show the first. Turn the switch off and watch a new story: the view is listed.
 ```
 
