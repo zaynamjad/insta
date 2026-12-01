@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { Profile } from "@/types/profile";
-import { inlineImageUrl } from "@/lib/story/media-proxy";
+import { inlineMediaUrl } from "@/lib/story/media-proxy";
 import { DownloadButton } from "./DownloadButton";
 
 /**
@@ -22,7 +22,7 @@ export function ProfilePictureTab({ profile }: { profile: Profile }) {
   // Instagram's CDN blocks the HD profile picture from loading cross-origin
   // via a plain <img src>, even though the same URL fetches fine server-side
   // (which is why the download button below already works).
-  const displaySrc = inlineImageUrl(image);
+  const displaySrc = inlineMediaUrl(image);
 
   return (
     <div className="mx-auto mt-5 max-w-xs">

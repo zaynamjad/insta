@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { mediaLinkFragment, readMediaLink, takeMediaLink, type MediaLink } from "@/lib/story/media-link";
+import { inlineMediaUrl } from "@/lib/story/media-proxy";
 import { DownloadButton } from "./DownloadButton";
 import { FallbackImage } from "./FallbackImage";
 
@@ -46,6 +47,9 @@ function Ready({ link }: { link: MediaLink }) {
   const t = useTranslations("DownloadPage");
   const [previewFailed, setPreviewFailed] = useState(false);
   const failed = <p className="p-6 text-center text-sm leading-relaxed text-foreground/65">{t("previewFailed")}</p>;
+  // Like FallbackImage for pictures: the video comes straight from Instagram, and when the browser won't play it from
+  // another site, the same file comes through our server.
+  const [videoViaUs, setVideoViaUs] = useState(false);
 
   return (
     <div className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-6">
@@ -64,12 +68,13 @@ function Ready({ link }: { link: MediaLink }) {
             failed
           ) : link.kind === "video" ? (
             <video
-              src={link.url}
+              key={videoViaUs ? "proxy" : "direct"}
+              src={videoViaUs ? inlineMediaUrl(link.url) : link.url}
               controls
               playsInline
               preload="metadata"
               className="max-h-[70vh] w-full bg-black"
-              onError={() => setPreviewFailed(true)}
+              onError={() => (videoViaUs ? setPreviewFailed(true) : setVideoViaUs(true))}
             />
           ) : (
             <FallbackImage src={link.url} alt={t("imageAlt")} className="max-h-[70vh] w-full object-contain" fallback={failed} />

@@ -42,7 +42,8 @@ Which file to open:
    `https://instaviewstories.com/download/?utm_source=extension#media=<file>&kind=video&name=nasa_3700000000000000001.mp4`
    (`buildDownloadUrl` in `src/lib.js`), only for `*.cdninstagram.com` / `*.fbcdn.net` files over https. As with a
    search, the part after `#` never reaches the server with the page request. The page (`src/app/[locale]/download/`,
-   reading `src/lib/story/media-link.ts`) shows the photo or video, and its Download button saves it through the
+   reading `src/lib/story/media-link.ts`) shows the photo or video (through `/api/download?inline=1` when the
+   browser can't load it from Instagram directly), and its Download button saves it through the
    website's `/api/download`, named like `nasa_3700000000000000001.mp4` or `natgeo_DfdAEEIA6oP_2.mp4`.
 4. If no file is found (a video with no matching data, which is what an Instagram change would cause), the button
    opens the website's search with that story or post instead.
