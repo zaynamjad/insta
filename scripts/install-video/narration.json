@@ -2,12 +2,12 @@
   "voice": "Microsoft Zira Desktop",
   "rate": 2,
   "lines": [
-    { "id": "01-intro", "start": 0.6, "text": "Here's how to add StoryPeek to your browser.", "say": "Here's how to add Story Peek to your browser." },
+    { "id": "01-intro", "start": 0.6, "text": "Here's how to add Instant View Stories to your browser.", "say": "Here's how to add Instant View Stories to your browser." },
     { "id": "02-step1", "start": 3.7, "text": "First, open the extension store and click Add to Browser.", "say": "First, open the extension store and click Add to Browser." },
     { "id": "03-step2", "start": 8.0, "text": "Next, your browser asks for permission. Click Add extension.", "say": "Next, your browser asks for permission. Click, Add extension." },
-    { "id": "04-step3", "start": 13.4, "text": "Then click the puzzle icon, and pin StoryPeek to your toolbar.", "say": "Then click the puzzle icon, and pin Story Peek to your toolbar." },
-    { "id": "05-step4", "start": 20.3, "text": "Now open Instagram and click the StoryPeek icon. Anonymous viewing is already on.", "say": "Now open Instagram, and click the Story Peek icon. Anonymous viewing is already on." },
+    { "id": "04-step3", "start": 13.4, "text": "Then click the puzzle icon, and pin Instant View Stories to your toolbar.", "say": "Then click the puzzle icon, and pin Instant View Stories to your toolbar." },
+    { "id": "05-step4", "start": 20.3, "text": "Now open Instagram and click the Instant View Stories icon. Anonymous viewing is already on.", "say": "Now open Instagram, and click the Instant View Stories icon. Anonymous viewing is already on." },
     { "id": "06-step5", "start": 27.7, "text": "Finally, press Download on any photo or video to save it.", "say": "Finally, press Download on any photo or video to save it." },
-    { "id": "07-outro", "start": 34.2, "text": "You're all set. Get StoryPeek at instaviewstories.com.", "say": "You're all set. Get Story Peek at insta view stories dot com." }
+    { "id": "07-outro", "start": 34.2, "text": "You're all set. Get Instant View Stories at instaviewstories.com.", "say": "You're all set. Get Instant View Stories at insta view stories dot com." }
   ]
 }

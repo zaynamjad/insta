@@ -18,8 +18,8 @@ const root = path.resolve(here, "..", "..");
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
 
-const video = path.resolve(option("video", path.join(root, "dist", "install-video", "storypeek-how-to-add.mp4")));
-const out = path.resolve(option("out", path.join(root, "dist", "install-video", "storypeek-how-to-add-narrated.mp4")));
+const video = path.resolve(option("video", path.join(root, "dist", "install-video", "instant-view-stories-how-to-add.mp4")));
+const out = path.resolve(option("out", path.join(root, "dist", "install-video", "instant-view-stories-how-to-add-narrated.mp4")));
 const work = path.resolve(option("work", path.join(root, "dist", "install-video", "audio")));
 const hold = Number(option("hold", 1.5));
 const narration = path.join(here, "narration.json");

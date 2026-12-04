@@ -1,7 +1,7 @@
 // Turns scene.html into a video: headless Chromium shows each moment of the animation, one picture per frame, and ffmpeg
 // joins the pictures into an H.264 MP4 (nothing is written to disk in between).
 //
-//   node scripts/install-video/render.mjs                    -> dist/install-video/storypeek-how-to-add.mp4
+//   node scripts/install-video/render.mjs                    -> dist/install-video/instant-view-stories-how-to-add.mp4
 //   node scripts/install-video/render.mjs --out some.mp4 --fps 30
 //   node scripts/install-video/render.mjs --stills 5,9,12 --out some/folder   -> one PNG per second given, to check the look
 //
@@ -18,7 +18,7 @@ const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.index
 
 const fps = Number(option("fps", 30));
 const stills = option("stills", "");
-const out = path.resolve(option("out", stills ? path.join(here, "..", "..", "dist", "install-video", "stills") : path.join(here, "..", "..", "dist", "install-video", "storypeek-how-to-add.mp4")));
+const out = path.resolve(option("out", stills ? path.join(here, "..", "..", "dist", "install-video", "stills") : path.join(here, "..", "..", "dist", "install-video", "instant-view-stories-how-to-add.mp4")));
 
 function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;

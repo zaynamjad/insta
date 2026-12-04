@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  "How to add StoryPeek to your browser": a 1920x1080 animation that is drawn from a clock, not played. Everything
+  "How to add Instant View Stories to your browser": a 1920x1080 animation that is drawn from a clock, not played. Everything
   below is positioned for one moment in time: window.seek(seconds) sets that moment, and render.mjs steps through all
   of them, taking a picture of each, to make the video. Open this file in a browser and run seek(12) in the console to
   see 12 seconds in. The cursor's route is worked out from where the buttons really are, so moving a button on the page
@@ -13,7 +13,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>How to add StoryPeek to your browser</title>
+<title>How to add Instant View Stories to your browser</title>
 <style>
 @font-face { font-family: Inter; src: url("inter-latin.woff2") format("woff2"); font-weight: 100 900; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -199,7 +199,7 @@ svg { display: block; }
 
   <div id="browser">
     <div class="tabstrip">
-      <div class="tab" id="tab"><span class="fav"></span><span class="ttl" id="tabTitle">StoryPeek - Extension store</span><span class="x">&times;</span></div>
+      <div class="tab" id="tab"><span class="fav"></span><span class="ttl" id="tabTitle">Instant View Stories - Extension store</span><span class="x">&times;</span></div>
     </div>
     <div class="toolbar">
       <div class="tbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></div>
@@ -220,7 +220,7 @@ svg { display: block; }
           <div class="search">Search extensions</div>
         </div>
         <img id="storeIcon" src="../../extension/icons/icon128.png" alt="">
-        <div class="storeTitle">StoryPeek: Anonymous Story Viewer &amp; Downloader</div>
+        <div class="storeTitle">Instant View Stories</div>
         <div class="storeMeta"><b>instaviewstories.com</b><i></i><span>Free</span><i></i><span>Tools</span></div>
         <button class="addBtn" id="addBtn">
           <span class="ico plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
@@ -265,7 +265,7 @@ svg { display: block; }
     </div>
 
     <div class="card" id="dialog" style="opacity:0">
-      <div class="dlgTop"><img src="../../extension/icons/icon48.png" alt=""><div class="dlgTitle">Add &ldquo;StoryPeek: Anonymous Story Viewer &amp; Downloader&rdquo;?</div></div>
+      <div class="dlgTop"><img src="../../extension/icons/icon48.png" alt=""><div class="dlgTitle">Add &ldquo;Instant View Stories&rdquo;?</div></div>
       <div class="dlgSub">It can:</div>
       <ul><li><i></i>Read and change your data on instagram.com</li></ul>
       <div class="dlgBtns"><button class="ghost">Cancel</button><button class="solid" id="dlgAdd">Add extension</button></div>
@@ -273,14 +273,14 @@ svg { display: block; }
 
     <div class="card" id="toast" style="opacity:0">
       <img src="../../extension/icons/icon48.png" alt="">
-      <div><b>StoryPeek has been added</b><span>Click the puzzle icon, then pin it for quick access.</span></div>
+      <div><b>Instant View Stories has been added</b><span>Click the puzzle icon, then pin it for quick access.</span></div>
     </div>
 
     <div class="card" id="menu" style="opacity:0">
       <h4>Extensions</h4>
       <div class="row">
         <img src="../../extension/icons/icon48.png" alt="">
-        <div class="grow"><b>StoryPeek</b><small>Can read your data on instagram.com</small></div>
+        <div class="grow"><b>Instant View Stories</b><small>Can read your data on instagram.com</small></div>
         <button id="pinBtn" aria-label="Pin"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg></button>
       </div>
       <div class="menuFoot">Manage extensions</div>
@@ -288,7 +288,7 @@ svg { display: block; }
 
     <div id="popupWrap" style="opacity:0">
       <div class="popup">
-        <header><img src="../../extension/icons/icon48.png" alt="" width="32" height="32"><div><h1>StoryPeek</h1><p>View public stories anonymously</p></div></header>
+        <header><img src="../../extension/icons/icon48.png" alt="" width="32" height="32"><div><h1>Instant View Stories</h1><p>View public stories anonymously</p></div></header>
         <main>
           <section class="anonymous">
             <div class="anonymous-row">
@@ -310,16 +310,16 @@ svg { display: block; }
     <div class="card" id="callout" style="opacity:0">On by default</div>
   </div>
 
-  <div class="cap" id="cap1"><span class="n">Step 1</span><span class="t">Open StoryPeek in your browser&rsquo;s extension store and click <em>Add to Browser</em></span></div>
+  <div class="cap" id="cap1"><span class="n">Step 1</span><span class="t">Open Instant View Stories in your browser&rsquo;s extension store and click <em>Add to Browser</em></span></div>
   <div class="cap" id="cap2"><span class="n">Step 2</span><span class="t">A box asks for permission. Click <em>Add extension</em></span></div>
-  <div class="cap" id="cap3"><span class="n">Step 3</span><span class="t">Click the puzzle icon, then <em>pin</em> StoryPeek to your toolbar</span></div>
-  <div class="cap" id="cap4"><span class="n">Step 4</span><span class="t">Open Instagram and click the StoryPeek icon. <em>Anonymous viewing</em> is already on</span></div>
+  <div class="cap" id="cap3"><span class="n">Step 3</span><span class="t">Click the puzzle icon, then <em>pin</em> it to your toolbar</span></div>
+  <div class="cap" id="cap4"><span class="n">Step 4</span><span class="t">Open Instagram and click the Instant View Stories icon. <em>Anonymous viewing</em> is already on</span></div>
   <div class="cap" id="cap5"><span class="n">Step 5</span><span class="t">Press <em>Download</em> on any photo or video to save it</span></div>
   <img id="mascot" src="../../public/mascot-pointing.png" alt="">
 
   <div class="card2" id="intro">
-    <div class="big" style="top:250px">
-      <div class="app"><img src="../../extension/icons/icon128.png" alt=""><h1>Story<em>Peek</em></h1></div>
+    <div class="big" style="top:215px">
+      <div class="app"><img src="../../extension/icons/icon128.png" alt=""><h1 style="font-size:104px">Instant View<br><em>Stories</em></h1></div>
       <h2>How to add it to<br>your browser</h2>
       <div class="chips"><span>Takes under a minute</span><span>Chrome &middot; Edge &middot; Firefox</span></div>
     </div>
@@ -329,7 +329,7 @@ svg { display: block; }
   <div class="card2" id="outro">
     <div class="big" style="top:230px">
       <h1 style="font-size:132px">You&rsquo;re <em>all set!</em></h1>
-      <p>StoryPeek is ready. View public stories anonymously and save photos and videos in one click.</p>
+      <p>Instant View Stories is ready. View public stories anonymously and save photos and videos in one click.</p>
       <div id="outroBtn"><span class="ico"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Add to Browser</div><br>
       <span class="url">instaviewstories.com</span>
     </div>
@@ -452,7 +452,7 @@ function seek(t) {
   pinBtn.classList.toggle("on", t >= 17.7);
   const onInstagram = t >= 20.65;
   tab.classList.toggle("ig", onInstagram);
-  say(tabTitle, onInstagram ? "Photo by example_user" : "StoryPeek - Extension store");
+  say(tabTitle, onInstagram ? "Photo by example_user" : "Instant View Stories - Extension store");
   say(addrText, onInstagram ? "instagram.com/p/C9xYz1AbCde/" : "Your browser's extension store");
   say(dlLabel, t >= 30.9 ? "Opened in a new tab" : t >= 30.3 ? "Opening…" : "Download");
   mascot.style.marginTop = `${Math.sin(t * 2.4) * 6}px`;
