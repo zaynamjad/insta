@@ -1,16 +1,18 @@
-# StoryPeek: browser extension
+# Instant View Stories: browser extension
 
 One source folder for Chrome, Microsoft Edge and Firefox.
 
-StoryPeek is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
+Instant View Stories is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
 search already running (no Instagram login needed). For people who use instagram.com itself, it adds a **Download**
 button to stories, posts and reels, which opens that photo or video on the website's download page, and an
 **Anonymous viewing** switch. The extension makes no requests to Instagram of its own.
 
-The name, **StoryPeek: Anonymous Story Viewer & Downloader**, is in `_locales/en/messages.json` (`name`,
-`shortName`, `brand`) with two fallback texts in `popup/popup.html`. It deliberately differs from the website's
-name: Instagram asks other apps not to use "Instagram", "Insta", "IG" or "Gram" in their names, and stores can reject
-or remove one that does. Instagram may appear in descriptions, as in "for Instagram".
+The name, **Instant View Stories**, is in `_locales/en/messages.json` (`name`, `shortName` = "Instant View",
+`brand`) with two fallback texts in `popup/popup.html`. Instagram asks other apps not to use "Instagram", "Insta", "IG"
+or "Gram" in their names, and stores can reject or remove one that does. "Instant" is an ordinary word, not "Insta", and
+the name differs from the website's, but a store reviewer could still read it as too close: if one does, the name is
+the one thing to change (and `npm run extension` rebuilds everything else). Instagram may appear in descriptions, as in
+"for Instagram".
 
 ## What it does
 
@@ -94,7 +96,7 @@ npm run extension
 ```
 
 This writes, for each browser, an unpacked folder `dist/extension/<browser>/` and the upload file
-`dist/storypeek-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
+`dist/instant-view-stories-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
 background script instead of a service worker, an add-on id, minimum version 140 and its data collection declaration
 (see `scripts/package-extension.mjs`).
 

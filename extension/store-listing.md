@@ -5,14 +5,14 @@ Copy each block into the matching dashboard field. The Chrome sections come firs
 
 # Chrome Web Store
 
-Upload `dist/storypeek-chrome-<version>.zip`.
+Upload `dist/instant-view-stories-chrome-<version>.zip`.
 
 ## Store listing tab
 
 **Title** (read from the package)
 
 ```
-StoryPeek: Anonymous Story Viewer & Downloader
+Instant View Stories
 ```
 
 **Summary** (read from the package)
@@ -24,7 +24,7 @@ View public stories, posts and highlights for Instagram on the web, anonymously.
 **Detailed description**
 
 ```
-Look at public Instagram stories without signing in. StoryPeek is a shortcut to our website, InstaView Stories: choose who you want to look at, and the site opens with that search already running. If you use instagram.com itself, it adds a Download button to stories, posts and reels that opens the photo or video on our website, ready to save, and its anonymous viewing switch stops the site from being told you watched a story.
+Look at public Instagram stories without signing in. Instant View Stories is a shortcut to our website, InstaView Stories: choose who you want to look at, and the site opens with that search already running. If you use instagram.com itself, it adds a Download button to stories, posts and reels that opens the photo or video on our website, ready to save, and its anonymous viewing switch stops the site from being told you watched a story.
 
 WHAT YOU CAN DO
 • Save a story, post or reel: a Download button appears on each photo and video on instagram.com and opens it on our download page.
@@ -145,7 +145,7 @@ Free, public, all regions.
 
 # Microsoft Edge Add-ons
 
-Upload `dist/storypeek-edge-<version>.zip` in Partner Center (the same extension as Chrome's). The registration
+Upload `dist/instant-view-stories-edge-<version>.zip` in Partner Center (the same extension as Chrome's). The registration
 terms are on Microsoft's sign-up page; review can take up to seven business days.
 
 | Field | Value |
@@ -178,13 +178,13 @@ the same data choice (web browsing history only), the certification, and the pri
 
 # Firefox Add-ons
 
-Upload `dist/storypeek-firefox-<version>.zip` at addons.mozilla.org (sign in with a Mozilla account).
+Upload `dist/instant-view-stories-firefox-<version>.zip` at addons.mozilla.org (sign in with a Mozilla account).
 
 | Field | Value |
 | --- | --- |
 | Compatibility | Firefox for desktop only. Leave Android unticked: the right-click menus don't exist there |
 | Source code needed? | No. Nothing is minified or generated except the manifest changes made by `scripts/package-extension.mjs` |
-| Name | StoryPeek: Anonymous Story Viewer & Downloader |
+| Name | Instant View Stories |
 | Summary | the Chrome "Summary" |
 | Description | the Chrome "Detailed description" |
 | Category | Social & Communication |
@@ -197,5 +197,5 @@ Upload `dist/storypeek-firefox-<version>.zip` at addons.mozilla.org (sign in wit
 **Data collection** is declared inside the package (browsing activity and search terms), and Firefox shows it to the
 user at install. It needs Firefox 140 or newer.
 
-The add-on id, `storypeek@instaviewstories.com`, is permanent after the first upload.
+The add-on id, `storypeek@instaviewstories.com`, is permanent after the first upload. It comes from the extension's earlier name and users never see it; to have it match the new name, change `FIREFOX_ID` in `scripts/package-extension.mjs` before the first Firefox upload, not after.
 

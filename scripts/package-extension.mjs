@@ -5,7 +5,7 @@
  *   node scripts/package-extension.mjs            (or: npm run extension)
  *
  *   dist/extension/<browser>/                     unpacked, for loading in that browser while testing
- *   dist/storypeek-<browser>-<version>.zip         the file to upload to that browser's store
+ *   dist/instant-view-stories-<browser>-<version>.zip   the file to upload to that browser's store
  *
  * Chrome and Edge take the manifest as written. Firefox gets a variant: an event page instead of a service worker,
  * an add-on id, a minimum version, and its declaration of the data that leaves the browser.
@@ -123,7 +123,7 @@ export function build(source, dist) {
       writeFileSync(file, data);
     }
     const { version } = JSON.parse(files.find((f) => f.name === "manifest.json").data.toString("utf8"));
-    const archive = path.join(dist, `storypeek-${target}-${version}.zip`);
+    const archive = path.join(dist, `instant-view-stories-${target}-${version}.zip`);
     writeFileSync(archive, zip(files));
     return { target, folder, archive, files: files.length };
   });

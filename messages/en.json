@@ -361,7 +361,7 @@
     "searchText4": "The address of a public profile page on our website includes the username, so it can appear in our hosting and analytics records like any other page address. To limit automated abuse, your IP address is briefly counted against a request limit.",
     "searchText5": "Photos and videos in search results may load directly from Instagram's content servers, which then receive your IP address and browser details. Downloads, and any photos or videos your browser can't load from there directly, pass through our servers.",
     "extensionTitle": "Browser Extension",
-    "extensionText1": "We also make a browser extension, StoryPeek, for Chrome, Microsoft Edge and Firefox. The extension is a shortcut to this website, which it opens with the search you chose. On instagram.com it also adds a Download button to stories, posts and reels, which opens that photo or video on this website's download page, and has an anonymous viewing switch, on until you turn it off, that stops instagram.com from being told you watched a story.",
+    "extensionText1": "We also make a browser extension, Instant View Stories, for Chrome, Microsoft Edge and Firefox. The extension is a shortcut to this website, which it opens with the search you chose. On instagram.com it also adds a Download button to stories, posts and reels, which opens that photo or video on this website's download page, and has an anonymous viewing switch, on until you turn it off, that stops instagram.com from being told you watched a story.",
     "extensionText2": "On instagram.com, the extension works inside your browser. While anonymous viewing is on, it checks the address and name of the requests the page is about to send, to find and stop the one that reports a story as seen. For the Download button, it reads the photo and video details the page receives from Instagram, to know which file is on screen. None of this is kept or sent to us or anyone else until you press the button. Then it opens this website's download page with the address of that one file on Instagram's servers and a file name made from the account name and the post or story number, or, when the file can't be found, this website with a search for that story or post. Otherwise it reads a web address only when you ask it to: when you open its window (the address of the tab you are on, to offer a one-click button if it is an Instagram profile or post) or when you use its right-click menu on Instagram (the address of the link or page you clicked). An address that is not on Instagram is not used or sent anywhere.",
     "extensionText3": "When you choose to view or download something, the username, Instagram link or file address is placed after the # sign in our website's address and is removed from the address as the page loads, before analytics scripts run. The website then handles a search like any other search, as described above. On the download page, the file is shown from Instagram's servers, or through ours when your browser can't load it from there, and when you press Download it passes through our servers to your browser, like any other download on this website; we don't keep a copy. The address also tells us that the visit came from the extension.",
     "extensionText4": "The extension does not ask for your Instagram login, does not collect your Instagram cookies, messages or browsing history, stores only your on/off choice for anonymous viewing on your device, and contains no analytics or advertising code.",
@@ -458,7 +458,7 @@
   },
   "DownloadPage": {
     "metaTitle": "Download Instagram Photos, Videos and Reels",
-    "metaDescription": "Save the Instagram photo, video or reel you picked with the StoryPeek browser extension to your device.",
+    "metaDescription": "Save the Instagram photo, video or reel you picked with the Instant View Stories browser extension to your device.",
     "breadcrumb": "Download",
     "h1": "Download from Instagram",
     "intro": "Save the photo or video you picked on Instagram to your device.",
@@ -467,7 +467,7 @@
     "imageAlt": "The Instagram photo you picked",
     "previewFailed": "The preview didn't load. Try Download anyway; if that fails too, the link has expired, so go back to Instagram and press Download again.",
     "emptyTitle": "Nothing to download yet",
-    "emptyText": "Open a story, post or reel on instagram.com and press the Download button that our StoryPeek browser extension adds. It opens here, ready to save. Or search for an account's stories and posts instead.",
+    "emptyText": "Open a story, post or reel on instagram.com and press the Download button that our Instant View Stories browser extension adds. It opens here, ready to save. Or search for an account's stories and posts instead.",
     "emptyAction": "Search Instagram",
     "note": "We fetch the file from Instagram's servers for you and don't keep a copy. Only download what you have the right to keep, and respect the creator's work."
   },
