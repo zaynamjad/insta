@@ -30,6 +30,11 @@ Shown on stories and highlights (top right, below the story's own controls; only
 reels (top left), and on posts in the home feed. Not on profile grids, explore, messages, profile pictures or anything
 smaller than 200 pixels. While a post is open over the feed, only the open post has one.
 
+The button wears the website's gradient and its favicon. `src/favicon.js` holds `public/favicon.png` at 64 x 64 as base64;
+`src/download-buttons.js` decodes it and draws it on a canvas in each button, instead of loading it as a picture, so
+instagram.com's content security policy can't block it and no web-accessible resource is needed. To refresh it after the
+favicon changes, replace the string (a test checks it is still a 64 x 64 PNG).
+
 Which file to open:
 
 1. `src/media-capture.js` runs inside the page and passes copies of Instagram's data responses (`/graphql/query`,

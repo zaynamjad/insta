@@ -120,7 +120,7 @@ describe("the package Chrome will load", () => {
     }
     expect(manifest.content_scripts).toEqual([
       { matches: ["*://*.instagram.com/*"], js: ["src/seen-blocker.js", "src/media-capture.js"], run_at: "document_start", world: "MAIN" },
-      { matches: ["*://*.instagram.com/*"], js: ["src/seen-setting.js", "src/media.js", "src/download-buttons.js"], run_at: "document_start" },
+      { matches: ["*://*.instagram.com/*"], js: ["src/seen-setting.js", "src/media.js", "src/favicon.js", "src/download-buttons.js"], run_at: "document_start" },
     ]);
   });
 
@@ -163,12 +163,36 @@ describe("the package Chrome will load", () => {
     expect(code).not.toMatch(/\beval\(|new Function|<script[^>]+src="https?:|fetch\(|XMLHttpRequest|sendBeacon/);
     // The instagram.com scripts wrap the page's own requests, so they name fetch, but have no address to call. The
     // only address they write is instagram.com's, as a search for the website.
-    const injected = ["src/seen-blocker.js", "src/seen-setting.js", "src/media-capture.js", "src/media.js", "src/download-buttons.js"]
+    const injected = ["src/seen-blocker.js", "src/seen-setting.js", "src/media-capture.js", "src/media.js", "src/favicon.js", "src/download-buttons.js"]
       .map(read)
       .join("\n")
       .replaceAll("https://www.instagram.com/", "");
     expect(injected).not.toMatch(/\beval\(|new Function|https?:\/\/|sendBeacon|WebSocket|new XMLHttpRequest/);
     expect(read("src/download-buttons.js")).not.toMatch(/\bfetch\(/);
+  });
+});
+
+describe("the favicon in the Download button", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  const scope: { InstaViewFavicon?: string } = {};
+  new Function("globalThis", read("src/favicon.js"))(scope);
+  const png = Buffer.from(scope.InstaViewFavicon ?? "", "base64");
+
+  it("is a small 64 x 64 PNG with transparency, loaded before the script that draws it", () => {
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+    expect(png.includes("tRNS") || png[25] === 6).toBe(true);
+    expect(png.length).toBeLessThan(20_000);
+    const scripts: string[] = manifest.content_scripts.flatMap((entry: { js: string[] }) => entry.js);
+    expect(scripts.indexOf("src/favicon.js")).toBeGreaterThan(-1);
+    expect(scripts.indexOf("src/favicon.js")).toBeLessThan(scripts.indexOf("src/download-buttons.js"));
+  });
+
+  it("is drawn on a canvas, not loaded as a picture, so the page's content security policy can't stop it", () => {
+    const buttons = read("src/download-buttons.js");
+    expect(buttons).toContain("createImageBitmap");
+    expect(buttons).toContain("InstaViewFavicon");
+    expect(buttons).not.toMatch(/data:image|chrome\.runtime\.getURL|new Image\(|<img/);
   });
 });
 
