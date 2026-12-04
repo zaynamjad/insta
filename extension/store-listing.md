@@ -63,14 +63,16 @@ This is an independent tool. It is not affiliated with, endorsed by or sponsored
 | Support URL | `https://instaviewstories.com/contact-us/` |
 | Mature content | No |
 
-**Screenshots** (at least 1, up to 5; 1280×800 or 640×400, square corners, no padding). Suggested set:
+**Images** (all in `extension/store/`; redraw them with `node scripts/store-images/render.mjs`, which takes the download page from the live site)
 
-1. The popup open over an Instagram profile, showing "View @… from this tab".
-2. The popup with a username typed in.
-3. The website showing the result for a large public account.
-4. The right-click menu on a profile link.
+| Field | File |
+| --- | --- |
+| Screenshots (1 to 5; 1280×800) | `screenshot-1-download-button-1280x800.png`, `screenshot-2-download-page-1280x800.png`, `screenshot-3-anonymous-viewing-1280x800.png`, `screenshot-4-view-from-this-tab-1280x800.png`, `screenshot-5-search-1280x800.png` (a sixth, `screenshot-6-right-click-1280x800.png`, is for Edge) |
+| Small promo tile (440×280) | `promo-small-440x280.png` |
+| Marquee promo tile (1400×560) | `promo-large-1400x560.png` |
 
-Use only accounts that are public organisations, not private people. A small promo tile (440×280) is optional.
+The popup in them is the extension's real popup. The Instagram pages are drawings of a made-up account, not captures of
+instagram.com, so no real person appears. If a reviewer asks for plain captures, take them from the installed extension.
 
 ## Privacy practices tab
 
@@ -151,7 +153,9 @@ terms are on Microsoft's sign-up page; review can take up to seven business days
 | Description | the Chrome "Detailed description" (Edge needs 250 to 10,000 characters) |
 | Short description | read from the package |
 | Extension logo | `extension/store/logo-300.png` |
-| Screenshots | optional, up to 6, 640×480 or 1280×800; reuse the Chrome ones at 1280×800 |
+| Screenshots | up to 6, 640×400 or 1280×800: the six `extension/store/screenshot-*.png` files |
+| Small promotional tile | `extension/store/promo-small-440x280.png` (440×280) |
+| Large promotional tile | `extension/store/promo-large-1400x560.png` (1400×560) |
 | Category | the closest to "Social" |
 | Website | `https://instaviewstories.com/` |
 | Support contact | `https://instaviewstories.com/contact-us/` |

@@ -1,0 +1,223 @@
+<!doctype html>
+<!--
+  The images for the extension's store listings (Chrome Web Store and Edge Add-ons), drawn as web pages and photographed
+  by render.mjs: two promo tiles (440x280 and 1400x560) and six screenshots (1280x800).
+
+  The popup is the real popup's markup and styles (extension/popup). The Instagram pages are stand-ins (a made-up account
+  and a drawn photo), and the browser around them is a plain drawing, so nothing here shows a real account. The picture of
+  the download page is the live website itself, put in by render.mjs.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Store images</title>
+<style>
+@font-face { font-family: Inter; src: url("../install-video/inter-latin.woff2") format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #0c0a10; font-family: Inter, system-ui, "Segoe UI", sans-serif; color: #14121a; -webkit-font-smoothing: antialiased; }
+svg { display: block; }
+img { display: block; }
+
+.shot { display: none; position: relative; overflow: hidden; width: 1280px; height: 800px;
+  background: radial-gradient(75% 90% at 8% 0%, rgba(109, 40, 217, .6), transparent 62%), radial-gradient(70% 80% at 100% 100%, rgba(249, 115, 22, .34), transparent 62%), radial-gradient(50% 60% at 72% 28%, rgba(192, 38, 211, .2), transparent 62%), #0c0a10; }
+.shot.on { display: block; }
+.shot.promo-small { width: 440px; height: 280px; }
+.shot.promo-large { width: 1400px; height: 560px; }
+
+em { font-style: normal; background: linear-gradient(90deg, #c084fc, #f0abfc 55%, #fb923c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.head { position: absolute; left: 64px; top: 36px; width: 900px; }
+.head h1 { font-size: 52px; font-weight: 800; letter-spacing: -.035em; line-height: 1.05; color: #fff; }
+.head p { margin-top: 12px; font-size: 23px; font-weight: 500; line-height: 1.35; color: #cdbfe4; }
+.brand { position: absolute; right: 64px; top: 44px; display: flex; align-items: center; gap: 12px; font-size: 26px; font-weight: 800; letter-spacing: -.02em; color: #fff; }
+.brand img { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 6px 24px rgba(192, 38, 211, .5); }
+
+/* ---------- a plain browser window ---------- */
+.win { position: absolute; left: 64px; top: 214px; width: 1152px; height: 640px; border-radius: 16px 16px 0 0; background: #fff; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08); }
+.tabstrip { position: absolute; left: 0; top: 0; width: 100%; height: 40px; background: #e6e2ee; }
+.tab { position: absolute; left: 12px; top: 8px; width: 290px; height: 32px; border-radius: 10px 10px 0 0; background: #fff; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px; font-weight: 500; color: #3b3646; }
+.tab .fav { width: 16px; height: 16px; border-radius: 5px; flex: none; background: linear-gradient(135deg, #6d28d9, #c026d3); }
+.tab .fav.ig { border-radius: 50%; background: conic-gradient(from 200deg, #f97316, #db2777, #7c3aed, #f97316); }
+.tab .ttl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .x { color: #8b8598; font-size: 17px; line-height: 1; }
+.toolbar { position: absolute; left: 0; top: 40px; width: 100%; height: 52px; background: #fff; border-bottom: 1px solid #e7e3ee; display: flex; align-items: center; gap: 2px; padding: 0 12px; }
+.tbtn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #5b5568; flex: none; }
+.address { flex: 1; height: 34px; margin: 0 10px 0 8px; border-radius: 17px; background: #f1eff6; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 14px; color: #3b3646; }
+.address svg { color: #6b6578; flex: none; }
+.slot { width: 34px; height: 34px; display: grid; place-items: center; flex: none; }
+.slot img { width: 24px; height: 24px; border-radius: 7px; }
+.avatar { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(135deg, #94a3b8, #64748b); }
+.page { position: absolute; left: 0; top: 92px; width: 100%; bottom: 0; background: #fff; overflow: hidden; }
+.liveimg { width: 1152px; height: 548px; object-fit: cover; object-position: top center; }
+
+/* ---------- a stand-in Instagram post and profile ---------- */
+.post { position: absolute; top: 12px; width: 420px; }
+.phead { height: 50px; display: flex; align-items: center; gap: 10px; }
+.ring { width: 36px; height: 36px; border-radius: 50%; padding: 3px; background: conic-gradient(from 200deg, #f97316, #db2777, #7c3aed, #f97316); flex: none; }
+.ring i { display: block; width: 100%; height: 100%; border-radius: 50%; background: #cbd5e1; border: 2.5px solid #fff; }
+.phead b { font-size: 15px; font-weight: 600; }
+.phead .more { margin-left: auto; letter-spacing: 2px; color: #3b3646; font-weight: 700; }
+.photo { position: relative; width: 420px; height: 420px; border-radius: 6px; overflow: hidden; }
+.photo > img { width: 420px; height: 420px; }
+.acts { height: 48px; display: flex; align-items: center; gap: 16px; color: #14121a; }
+.pill { position: absolute; top: 14px; right: 14px; height: 46px; padding: 0 20px 0 6px; border-radius: 23px; display: flex; align-items: center; gap: 9px; background: linear-gradient(135deg, #6d28d9, #c026d3, #f97316); color: #fff; font-weight: 600; font-size: 17px; white-space: nowrap; box-shadow: 0 8px 22px rgba(0, 0, 0, .35); filter: brightness(1.08); }
+.pill .mark { width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; flex: none; }
+.pill .mark img { width: 27px; height: 27px; }
+.cursor { position: absolute; width: 34px; height: 34px; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .4)); z-index: 20; }
+.profile { position: absolute; left: 130px; top: 26px; }
+.profile .top { display: flex; align-items: center; gap: 30px; }
+.profile .big { width: 104px; height: 104px; border-radius: 50%; padding: 4px; background: conic-gradient(from 200deg, #f97316, #db2777, #7c3aed, #f97316); }
+.profile .big i { display: block; width: 100%; height: 100%; border-radius: 50%; background: #cbd5e1; border: 4px solid #fff; }
+.profile h3 { font-size: 24px; font-weight: 600; }
+.profile .row { display: flex; gap: 12px; margin-top: 12px; }
+.profile .row span { height: 32px; padding: 0 22px; border-radius: 8px; background: #efeef4; font-size: 14px; font-weight: 600; display: grid; place-items: center; }
+.profile .row span.blue { background: #6d28d9; color: #fff; }
+.profile .grid { margin-top: 34px; display: grid; grid-template-columns: repeat(3, 150px); gap: 6px; }
+.profile .grid i { height: 150px; background: linear-gradient(135deg, #ddd6fe, #fbcfe8); }
+.profile .grid i:nth-child(2n) { background: linear-gradient(135deg, #fde68a, #fdba74); }
+.profile .grid i:nth-child(3n) { background: linear-gradient(135deg, #c4b5fd, #67e8f9); }
+.menu { position: absolute; width: 300px; padding: 8px 0; border-radius: 10px; background: #fff; box-shadow: 0 16px 50px rgba(20, 18, 26, .3), 0 0 0 1px rgba(20, 18, 26, .1); z-index: 10; font-size: 15px; color: #1f1b29; }
+.menu div { height: 34px; padding: 0 18px; display: flex; align-items: center; gap: 12px; }
+.menu hr { border: 0; border-top: 1px solid #e7e3ee; margin: 6px 0; }
+.menu .hl { background: #ede4ff; font-weight: 600; box-shadow: inset 0 0 0 0; }
+.menu .hl img { width: 20px; height: 20px; border-radius: 5px; }
+
+/* ---------- the real popup ---------- */
+.popup { width: 320px; padding: 16px; border-radius: 12px; background: #fff; transform-origin: top left; box-shadow: 0 14px 50px rgba(20, 18, 26, .4), 0 0 0 1px rgba(20, 18, 26, .1);
+  color: #14121a; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.popup header { display: flex; align-items: center; gap: 10px; }
+.popup h1 { margin: 0; font-size: 16px; letter-spacing: -.01em; color: #14121a; }
+.popup header p { margin: 0; color: #6b6578; font-size: 12px; }
+.popup main { margin-top: 14px; }
+.popup label { display: block; margin-bottom: 6px; font-weight: 600; }
+.popup input { width: 100%; padding: 10px 12px; border: 1px solid #e7e3ee; border-radius: 10px; background: #f7f5fb; font: inherit; height: 40px; color: #14121a; outline: 3px solid rgba(124, 58, 237, .45); outline-offset: 1px; }
+.popup button { width: 100%; border: 0; border-radius: 10px; padding: 10px 12px; font: inherit; font-weight: 600; }
+.popup .anonymous { margin-bottom: 14px; border: 1px solid #e7e3ee; border-radius: 12px; background: #f7f5fb; padding: 12px; }
+.popup .anonymous-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.popup h2 { margin: 0; font-size: 13px; }
+.popup .state { margin: 0; color: #047857; font-size: 12px; font-weight: 600; }
+.popup .hint { margin: 8px 0 0; color: #6b6578; font-size: 11px; }
+.popup .switch { position: relative; flex: none; width: 44px; height: 24px; padding: 0; border-radius: 999px; background: #059669; }
+.popup .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transform: translateX(20px); }
+.popup .primary { margin-top: 10px; background: linear-gradient(90deg, #6d28d9, #c026d3 60%, #db2777); color: #fff; }
+.popup .current { margin-bottom: 14px; border: 1px solid #7c3aed; background: transparent; color: #7c3aed; }
+.popup footer { margin-top: 14px; border-top: 1px solid #e7e3ee; padding-top: 10px; color: #6b6578; font-size: 11px; }
+.popup .glow { box-shadow: 0 0 0 4px #f97316, 0 0 26px 6px rgba(249, 115, 22, .55); }
+
+/* ---------- close-up layout: words on the left, the popup large on the right ---------- */
+.words { position: absolute; left: 64px; top: 120px; width: 580px; }
+.words h1 { font-size: 62px; font-weight: 800; letter-spacing: -.035em; line-height: 1.04; color: #fff; }
+.words ul { list-style: none; margin-top: 36px; display: grid; gap: 20px; }
+.words li { display: flex; gap: 16px; align-items: flex-start; font-size: 26px; font-weight: 500; line-height: 1.3; color: #e4dbf3; }
+.words li svg { flex: none; margin-top: 3px; color: #c084fc; }
+.slot-big { position: absolute; left: 740px; top: 40px; }
+
+/* ---------- promo tiles ---------- */
+.tile-name { font-weight: 800; letter-spacing: -.035em; color: #fff; }
+.mascot { position: absolute; filter: drop-shadow(0 12px 28px rgba(192, 38, 211, .5)); }
+</style>
+</head>
+<body>
+<div class="shot" id="s1"></div>
+<div class="shot" id="s2"></div>
+<div class="shot" id="s3"></div>
+<div class="shot" id="s4"></div>
+<div class="shot" id="s5"></div>
+<div class="shot" id="s6"></div>
+<div class="shot promo-small" id="p1"></div>
+<div class="shot promo-large" id="p2"></div>
+
+<script>
+const ICON = "../../extension/icons/icon128.png";
+const MASCOT = "../../public/mascot-pointing.png";
+const FAVICON = "../../public/favicon.png";
+const PHOTO = "sunset.svg";
+
+const stroke = (d, size = 24, extra = "") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const BACK = stroke('<path d="M19 12H5M12 19l-7-7 7-7"/>', 18);
+const FORWARD = stroke('<path d="M5 12h14M12 5l7 7-7 7"/>', 18);
+const RELOAD = stroke('<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>', 18);
+const LOCK = stroke('<rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>', 15);
+const KEBAB = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>`;
+const PUZZLE = `<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg>`;
+const CHECK = stroke('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 26, 'stroke-width="3"');
+const ARROW = `<svg class="cursor" viewBox="0 0 40 40"><path d="M6 4v27l7.2-6.6 5 11.4 5.6-2.5-5-11.2 10-.4z" fill="#fff" stroke="#14121a" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+
+const pill = (label = "Download") => `<div class="pill"><span class="mark"><img src="${FAVICON}" alt=""></span>${stroke('<path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/>', 20, 'stroke="#fff" stroke-width="2.4"')}<span>${label}</span></div>`;
+const brand = `<div class="brand"><img src="${ICON}" alt="">StoryPeek</div>`;
+const head = (title, text) => `<div class="head"><h1>${title}</h1><p>${text}</p></div>${brand}`;
+
+function windowHtml({ title, ig = true, url, body, extra = "" }) {
+  return `<div class="win">
+    <div class="tabstrip"><div class="tab"><span class="fav ${ig ? "ig" : ""}"></span><span class="ttl">${title}</span><span class="x">&times;</span></div></div>
+    <div class="toolbar"><div class="tbtn">${BACK}</div><div class="tbtn" style="opacity:.45">${FORWARD}</div><div class="tbtn">${RELOAD}</div>
+      <div class="address">${LOCK}<span>${url}</span></div>
+      <div class="slot"><img src="${ICON}" alt=""></div><div class="tbtn">${PUZZLE}</div><div class="tbtn"><span class="avatar"></span></div><div class="tbtn">${KEBAB}</div></div>
+    <div class="page">${body}</div>${extra}</div>`;
+}
+
+const ACTS = `<div class="acts">${stroke('<path d="M12 20.5s-7.5-4.6-9.3-9.2A5.2 5.2 0 0 1 12 6.6a5.2 5.2 0 0 1 9.3 4.7C19.5 15.9 12 20.5 12 20.5z"/>', 28)}${stroke('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.2-4.7A8 8 0 1 1 21 12z"/>', 28)}${stroke('<path d="M21.5 3L10.5 14M21.5 3l-6.8 18-4.2-7-7-4.2z"/>', 28)}</div>`;
+const post = (left, photoExtra = "", link = false) => `<div class="post" style="left:${left}px"><div class="phead"><div class="ring"><i></i></div><b style="${link ? "text-decoration:underline;text-decoration-color:#7c3aed;text-decoration-thickness:2px;text-underline-offset:3px;" : ""}">example_user</b><span class="more">&middot;&middot;&middot;</span></div><div class="photo"><img src="${PHOTO}" alt="">${photoExtra}</div>${ACTS}</div>`;
+
+// The popup, as the extension draws it: `current` is the one-click button (only on a profile or post), `query` what is typed.
+function popup({ current = "", query = "", glow = "", scale = 1 }) {
+  const g = (name) => (glow === name ? "glow" : "");
+  return `<div class="popup" style="transform:scale(${scale})">
+    <header><img src="${ICON}" alt="" width="32" height="32"><div><h1>StoryPeek</h1><p>View public stories anonymously</p></div></header>
+    <main>
+      <section class="anonymous"><div class="anonymous-row"><div><h2>Anonymous viewing on Instagram</h2><p class="state">Enabled</p></div><button class="switch ${g("switch")}" type="button" aria-label="Anonymous viewing"></button></div>
+        <p class="hint">While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open.</p></section>
+      ${current ? `<button class="current ${g("current")}" type="button">${current}</button>` : ""}
+      <form><label>Username or Instagram link</label><input type="text" value="${query}" readonly><button type="button" class="primary ${g("primary")}">View stories</button></form>
+    </main>
+    <footer>Search covers public accounts only. Never asks for your password. Not affiliated with Instagram.</footer></div>`;
+}
+const checks = (items) => `<ul>${items.map((t) => `<li>${CHECK}<span>${t}</span></li>`).join("")}</ul>`;
+
+const shots = {
+  // 1. The Download button on a photo.
+  s1: { file: "screenshot-1-download-button", html: head("Save any photo, video or reel<br><em>with one click</em>", "A Download button appears on every story, post and reel on instagram.com.") +
+    windowHtml({ title: "Photo by example_user", url: "instagram.com/p/C9xYz1AbCde/", body: post(366, pill() + ARROW.replace("class=", 'style="right:40px;top:50px;" class=')) }) },
+  // 2. The download page, from the live website (put in by render.mjs).
+  s2: { file: "screenshot-2-download-page", html: head("It opens on our download page,<br><em>ready to save</em>", "The photo or video is shown there, with one button to keep it on your device.") +
+    windowHtml({ title: "Download | InstaView Stories", ig: false, url: "instaviewstories.com/download/", body: `<img class="liveimg" id="live" alt="">` }) },
+  // 3. Anonymous viewing, close up.
+  s3: { file: "screenshot-3-anonymous-viewing", html: `<div class="words"><h1>Watch stories<br><em>without being seen</em></h1>${checks(["On by default, with one switch to turn it off", "Stories you watch on instagram.com aren't reported as seen", "Likes and replies still show your name"])}</div>${brand}<div class="slot-big">${popup({ glow: "switch", scale: 1.5 })}</div>` },
+  // 4. One click on a profile or post.
+  s4: { file: "screenshot-4-view-from-this-tab", html: head("View any public profile<br><em>in one click</em>", "On a profile or post? StoryPeek offers it right in the popup.") +
+    windowHtml({ title: "example_user", url: "instagram.com/example_user/", body: `<div class="profile"><div class="top"><div class="big"><i></i></div><div><h3>example_user</h3><div class="row"><span class="blue">Follow</span><span>Message</span></div></div></div><div class="grid"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`,
+      extra: `<div style="position:absolute;right:22px;top:98px">${popup({ current: "View @example_user from this tab", glow: "current" })}</div>` }) },
+  // 5. Search by name or link, close up.
+  s5: { file: "screenshot-5-search", html: `<div class="words"><h1>Or look up<br><em>any public profile</em></h1>${checks(["Type a username, or paste a link", "The results open on instaviewstories.com", "Public accounts only. It never asks for your password"])}</div>${brand}<div class="slot-big">${popup({ query: "example_user", glow: "primary", scale: 1.5 })}</div>` },
+  // 6. The right-click menu on a link.
+  s6: { file: "screenshot-6-right-click", html: head("Right-click any link<br><em>to view it anonymously</em>", "Works on links to profiles, posts, reels and highlights on instagram.com.") +
+    windowHtml({ title: "Photo by example_user", url: "instagram.com/p/C9xYz1AbCde/", body: post(334, "", true) +
+      `<svg class="cursor" style="left:402px;top:30px" viewBox="0 0 40 40"><path d="M6 4v27l7.2-6.6 5 11.4 5.6-2.5-5-11.2 10-.4z" fill="#fff" stroke="#14121a" stroke-width="2.4" stroke-linejoin="round"/></svg>
+       <div class="menu" style="left:416px;top:62px"><div>Open link in new tab</div><div>Open link in new window</div><div>Open link in incognito window</div><hr><div>Save link as&hellip;</div><div>Copy link address</div><hr><div class="hl"><img src="${ICON}" alt="">View this link anonymously</div><hr><div>Inspect</div></div>` }) },
+  // The small promo tile.
+  p1: { file: "promo-small-440x280", html: `<img class="mascot" src="${MASCOT}" style="left:286px;top:34px;height:268px" alt="">
+    <img src="${ICON}" alt="" style="position:absolute;left:26px;top:26px;width:76px;height:76px;border-radius:19px;box-shadow:0 8px 28px rgba(192,38,211,.55)">
+    <div class="tile-name" style="position:absolute;left:26px;top:116px;font-size:48px;line-height:1">Story<em>Peek</em></div>
+    <div style="position:absolute;left:26px;top:178px;width:250px;font-size:22px;font-weight:600;line-height:1.3;color:#e4dbf3">View public stories anonymously. Save photos and videos.</div>` },
+  // The large promo tile.
+  p2: { file: "promo-large-1400x560", html: `<img class="mascot" src="${MASCOT}" style="left:1052px;top:62px;height:520px" alt="">
+    <div style="position:absolute;left:760px;top:44px">${popup({ current: "View @example_user from this tab" })}</div>
+    <img src="${ICON}" alt="" style="position:absolute;left:72px;top:64px;width:112px;height:112px;border-radius:28px;box-shadow:0 12px 40px rgba(192,38,211,.55)">
+    <div class="tile-name" style="position:absolute;left:208px;top:70px;font-size:102px;line-height:1">Story<em>Peek</em></div>
+    <div style="position:absolute;left:72px;top:216px;width:680px;font-size:38px;font-weight:700;line-height:1.25;letter-spacing:-.02em;color:#fff">View public stories <em>anonymously.</em><br>Save photos, videos and reels<br><em>in one click.</em></div>
+    <div style="position:absolute;left:72px;top:410px;display:flex;gap:14px">${["No login needed", "Chrome, Edge, Firefox"].map((t) => `<span style="height:50px;padding:0 24px;border-radius:25px;display:grid;place-items:center;font-size:24px;font-weight:600;color:#f3e8ff;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.22)">${t}</span>`).join("")}</div>` },
+};
+
+for (const [id, { html }] of Object.entries(shots)) document.getElementById(id).innerHTML = html;
+
+// Used by render.mjs: show one image and say how big it is and what to call it.
+window.show = (id) => {
+  document.querySelectorAll(".shot").forEach((el) => el.classList.toggle("on", el.id === id));
+  const el = document.getElementById(id);
+  return { width: el.offsetWidth, height: el.offsetHeight, file: shots[id].file };
+};
+window.ids = Object.keys(shots);
+window.setLive = (url) => new Promise((done) => { const img = document.getElementById("live"); img.onload = done; img.src = url; });
+document.fonts.ready.then(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {})))).then(() => { window.ready = true; });
+</script>
+</body>
+</html>
