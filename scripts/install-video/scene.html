@@ -1,0 +1,468 @@
+<!doctype html>
+<!--
+  "How to add StoryPeek to your browser": a 1920x1080 animation that is drawn from a clock, not played. Everything
+  below is positioned for one moment in time: window.seek(seconds) sets that moment, and render.mjs steps through all
+  of them, taking a picture of each, to make the video. Open this file in a browser and run seek(12) in the console to
+  see 12 seconds in. The cursor's route is worked out from where the buttons really are, so moving a button on the page
+  moves the cursor with it.
+
+  The "Add to Browser" button here is our own drawing of the install button (the stores' own buttons carry the name of
+  their browser). The store page, the browser around it and the Instagram post are stand-ins: nothing in them is a real
+  account, and the popup is the real popup's markup and styles (extension/popup).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How to add StoryPeek to your browser</title>
+<style>
+@font-face { font-family: Inter; src: url("inter-latin.woff2") format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0c0a10; font-family: Inter, system-ui, "Segoe UI", sans-serif; color: #14121a; -webkit-font-smoothing: antialiased; }
+button { font: inherit; border: 0; cursor: default; }
+svg { display: block; }
+
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+  background:
+    radial-gradient(1000px 700px at 12% 8%, rgba(109, 40, 217, .55), transparent 62%),
+    radial-gradient(900px 700px at 92% 96%, rgba(249, 115, 22, .32), transparent 62%),
+    radial-gradient(700px 500px at 70% 30%, rgba(192, 38, 211, .18), transparent 62%),
+    #0c0a10; }
+
+/* ---------- the browser ---------- */
+#browser { position: absolute; left: 150px; top: 54px; width: 1620px; height: 800px; border-radius: 18px; background: #fff; overflow: hidden;
+  box-shadow: 0 40px 100px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08); }
+.tabstrip { position: absolute; left: 0; top: 0; width: 100%; height: 50px; background: #e6e2ee; }
+.tab { position: absolute; left: 16px; top: 10px; width: 340px; height: 40px; border-radius: 12px 12px 0 0; background: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; font-size: 15px; font-weight: 500; color: #3b3646; }
+.tab .fav { width: 20px; height: 20px; border-radius: 6px; flex: none; background: linear-gradient(135deg, #6d28d9, #c026d3); }
+.tab.ig .fav { border-radius: 50%; background: conic-gradient(from 200deg, #f97316, #db2777, #7c3aed, #f97316); }
+.tab .ttl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .x { color: #8b8598; font-size: 20px; line-height: 1; }
+.toolbar { position: absolute; left: 0; top: 50px; width: 100%; height: 62px; background: #fff; border-bottom: 1px solid #e7e3ee; display: flex; align-items: center; gap: 4px; padding: 0 16px; }
+.tbtn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #5b5568; flex: none; }
+.tbtn.hover { background: #ece8f4; }
+.address { flex: 1; height: 42px; margin: 0 12px 0 10px; border-radius: 21px; background: #f1eff6; display: flex; align-items: center; gap: 10px; padding: 0 18px; font-size: 17px; color: #3b3646; }
+.address svg { color: #6b6578; flex: none; }
+.slot { position: relative; width: 40px; height: 40px; flex: none; }
+.slot img { position: absolute; inset: 5px; width: 30px; height: 30px; border-radius: 8px; }
+#pinnedBtn { border-radius: 50%; }
+#pinnedBtn.hover { background: #ece8f4; }
+#pinnedBtn .ring { position: absolute; inset: -4px; border-radius: 50%; border: 3px solid #a855f7; opacity: 0; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #94a3b8, #64748b); }
+.content { position: absolute; left: 0; top: 112px; width: 1620px; height: 688px; background: #fff; overflow: hidden; }
+
+/* ---------- the extension store page ---------- */
+#store { position: absolute; inset: 0; background: #fff; }
+.storeHead { height: 64px; border-bottom: 1px solid #ece8f2; display: flex; align-items: center; padding: 0 40px; gap: 14px; }
+.storeHead .logo { width: 32px; height: 32px; border-radius: 9px; background: #14121a; display: grid; place-items: center; color: #fff; }
+.storeHead .name { font-size: 20px; font-weight: 700; color: #3b3646; }
+.storeHead .search { position: absolute; left: 540px; width: 560px; height: 40px; border-radius: 20px; background: #f4f2f8; color: #8b8598; font-size: 16px; display: flex; align-items: center; padding: 0 18px; }
+#storeIcon { position: absolute; left: 150px; top: 100px; width: 150px; height: 150px; border-radius: 34px; box-shadow: 0 14px 36px rgba(109, 40, 217, .3); }
+.storeTitle { position: absolute; left: 340px; top: 100px; width: 1260px; white-space: nowrap; font-size: 42px; font-weight: 800; letter-spacing: -.02em; line-height: 1.12; color: #14121a; }
+.storeMeta { position: absolute; left: 340px; top: 158px; font-size: 20px; color: #6b6578; display: flex; gap: 14px; align-items: center; }
+.storeMeta b { color: #7c3aed; font-weight: 600; }
+.storeMeta i { width: 5px; height: 5px; border-radius: 50%; background: #c4bdd3; }
+.addBtn { position: absolute; left: 340px; top: 196px; display: flex; align-items: center; gap: 14px; height: 68px; padding: 0 40px 0 22px; border-radius: 34px;
+  background: linear-gradient(135deg, #6d28d9, #c026d3 55%, #f97316); color: #fff; font-weight: 700; font-size: 26px; letter-spacing: -.01em; white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(192, 38, 211, .34); transition: none; }
+.addBtn .ico { width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, .24); display: grid; place-items: center; }
+.addBtn .check { display: none; }
+.addBtn.hover { filter: brightness(1.1); box-shadow: 0 14px 36px rgba(192, 38, 211, .55); }
+.addBtn.press { transform: scale(.97); }
+.addBtn.done { background: #f5f0ff; color: #6d28d9; box-shadow: inset 0 0 0 2px #d8c8fb; }
+.addBtn.done .plus { display: none; }
+.addBtn.done .check { display: grid; background: #6d28d9; color: #fff; }
+.about { position: absolute; left: 150px; top: 318px; width: 980px; }
+.about p { font-size: 22px; line-height: 1.5; color: #3b3646; }
+.about ul { list-style: none; margin-top: 14px; display: grid; gap: 8px; }
+.about li { font-size: 20px; color: #4a4457; display: flex; gap: 12px; align-items: center; }
+.about li svg { color: #7c3aed; flex: none; }
+.shots { position: absolute; left: 150px; top: 482px; display: flex; gap: 24px; }
+.shot { width: 460px; height: 180px; border-radius: 18px; background: linear-gradient(135deg, #f1e8ff, #fde7f6 60%, #ffeede); border: 1px solid #ece4f6; position: relative; overflow: hidden; }
+.shot::before { content: ""; position: absolute; left: 28px; top: 26px; width: 150px; height: 128px; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(109, 40, 217, .14); }
+.shot::after { content: ""; position: absolute; left: 198px; top: 36px; width: 230px; height: 14px; border-radius: 7px; background: rgba(124, 58, 237, .2); box-shadow: 0 30px 0 rgba(124, 58, 237, .13), 0 60px 0 rgba(124, 58, 237, .13), 0 90px 0 rgba(124, 58, 237, .1); }
+
+/* ---------- a stand-in for an Instagram post ---------- */
+#ig { position: absolute; inset: 0; background: #fff; opacity: 0; }
+.rail { position: absolute; left: 0; top: 0; width: 96px; height: 100%; border-right: 1px solid #ece8f2; display: grid; align-content: start; justify-items: center; gap: 22px; padding-top: 28px; }
+.rail span { width: 34px; height: 34px; border-radius: 10px; background: #ece8f2; }
+.rail span:first-child { background: linear-gradient(135deg, #f97316, #db2777, #7c3aed); border-radius: 50%; }
+.post { position: absolute; left: 560px; top: 22px; width: 500px; }
+.postHead { height: 60px; display: flex; align-items: center; gap: 12px; }
+.ring { width: 42px; height: 42px; border-radius: 50%; padding: 3px; background: conic-gradient(from 200deg, #f97316, #db2777, #7c3aed, #f97316); }
+.ring i { display: block; width: 100%; height: 100%; border-radius: 50%; background: #cbd5e1; border: 3px solid #fff; }
+.postHead b { font-size: 17px; font-weight: 600; }
+.postHead .more { margin-left: auto; letter-spacing: 2px; color: #3b3646; font-weight: 700; }
+.photo { position: relative; width: 500px; height: 500px; border-radius: 6px; overflow: hidden; }
+.photo > svg { width: 500px; height: 500px; }
+.acts { height: 56px; display: flex; align-items: center; gap: 18px; color: #14121a; }
+.acts .sp { margin-left: auto; }
+#dlPill { position: absolute; top: 18px; right: 18px; height: 54px; padding: 0 22px 0 7px; border-radius: 27px; display: flex; align-items: center; gap: 10px;
+  background: linear-gradient(135deg, #6d28d9, #c026d3, #f97316); color: #fff; font-weight: 600; font-size: 20px; white-space: nowrap; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+#dlPill .mark { width: 40px; height: 40px; border-radius: 50%; background: #fff; display: grid; place-items: center; flex: none; }
+#dlPill .mark img { width: 32px; height: 32px; }
+#dlPill.hover { filter: brightness(1.1); }
+#dlPill.press { transform: scale(.96); }
+
+/* ---------- the browser's own boxes ---------- */
+.card { position: absolute; background: #fff; border-radius: 16px; box-shadow: 0 18px 60px rgba(20, 18, 26, .28), 0 0 0 1px rgba(20, 18, 26, .08); }
+#dialog { left: 330px; top: 122px; width: 560px; padding: 28px 30px 26px; }
+.dlgTop { display: flex; gap: 16px; align-items: center; }
+.dlgTop img { width: 48px; height: 48px; border-radius: 12px; }
+.dlgTitle { font-size: 21px; font-weight: 600; line-height: 1.3; color: #14121a; }
+.dlgSub { margin-top: 22px; font-size: 16px; color: #6b6578; }
+#dialog ul { margin: 10px 0 0 4px; list-style: none; }
+#dialog li { display: flex; align-items: center; gap: 12px; font-size: 18px; color: #14121a; }
+#dialog li i { width: 8px; height: 8px; border-radius: 50%; background: #6b6578; }
+.dlgBtns { margin-top: 28px; display: flex; justify-content: flex-end; gap: 14px; }
+.dlgBtns button { height: 46px; padding: 0 26px; border-radius: 23px; font-size: 17px; font-weight: 600; }
+.ghost { background: transparent; color: #7c3aed; }
+.solid { background: #7c3aed; color: #fff; }
+.solid.hover { background: #6d28d9; box-shadow: 0 6px 18px rgba(124, 58, 237, .45); }
+.solid.press { transform: scale(.96); }
+
+#toast { right: 40px; top: 126px; width: 440px; padding: 22px 24px; display: flex; gap: 16px; align-items: flex-start; }
+#toast img { width: 44px; height: 44px; border-radius: 11px; flex: none; }
+#toast b { display: block; font-size: 19px; font-weight: 700; }
+#toast span { display: block; margin-top: 4px; font-size: 16px; line-height: 1.4; color: #5b5568; }
+
+#menu { right: 60px; top: 118px; width: 420px; padding: 18px 12px 12px; }
+#menu h4 { font-size: 19px; font-weight: 600; padding: 0 12px 14px; border-bottom: 1px solid #ece8f2; }
+.row { display: flex; align-items: center; gap: 14px; padding: 14px 12px; }
+.row img { width: 36px; height: 36px; border-radius: 9px; }
+.row b { font-size: 18px; font-weight: 600; }
+.row small { display: block; font-size: 13px; color: #6b6578; font-weight: 400; margin-top: 1px; }
+.row .grow { flex: 1; }
+#pinBtn { width: 44px; height: 44px; border-radius: 50%; background: transparent; display: grid; place-items: center; color: #5b5568; }
+#pinBtn svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#pinBtn.hover { background: #ece8f4; }
+#pinBtn.on { color: #7c3aed; }
+#pinBtn.on svg path { fill: currentColor; }
+.menuFoot { margin-top: 6px; padding: 14px 12px 4px; border-top: 1px solid #ece8f2; font-size: 16px; color: #5b5568; }
+
+#popupWrap { position: absolute; right: 100px; top: 118px; width: 320px; }
+.popup { width: 320px; padding: 16px; border-radius: 12px; background: #fff; transform: scale(1.35); transform-origin: top right; box-shadow: 0 10px 40px rgba(20, 18, 26, .3), 0 0 0 1px rgba(20, 18, 26, .1);
+  color: #14121a; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.popup header { display: flex; align-items: center; gap: 10px; }
+.popup h1 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+.popup header p { margin: 0; color: #6b6578; font-size: 12px; }
+.popup main { margin-top: 14px; }
+.popup label { display: block; margin-bottom: 6px; font-weight: 600; }
+.popup input { width: 100%; padding: 10px 12px; border: 1px solid #e7e3ee; border-radius: 10px; background: #f7f5fb; font: inherit; height: 40px; outline: 3px solid rgba(124, 58, 237, .45); outline-offset: 1px; }
+.popup button { width: 100%; border: 0; border-radius: 10px; padding: 10px 12px; font: inherit; font-weight: 600; }
+.popup .anonymous { margin-bottom: 14px; border: 1px solid #e7e3ee; border-radius: 12px; background: #f7f5fb; padding: 12px; }
+.popup .anonymous-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.popup h2 { margin: 0; font-size: 13px; }
+.popup .state { margin: 0; color: #047857; font-size: 12px; font-weight: 600; }
+.popup .hint { margin: 8px 0 0; color: #6b6578; font-size: 11px; }
+.popup .switch { position: relative; flex: none; width: 44px; height: 24px; padding: 0; border-radius: 999px; background: #059669; }
+.popup .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transform: translateX(20px); }
+.popup .primary { margin-top: 10px; background: linear-gradient(90deg, #6d28d9, #c026d3 60%, #db2777); color: #fff; }
+.popup .current { margin-bottom: 14px; border: 1px solid #7c3aed; background: transparent; color: #7c3aed; }
+.popup footer { margin-top: 14px; border-top: 1px solid #e7e3ee; padding-top: 10px; color: #6b6578; font-size: 11px; }
+#callout { right: 560px; top: 270px; height: 54px; padding: 0 22px; border-radius: 27px; display: flex; align-items: center; gap: 10px; background: #7c3aed; color: #fff; font-size: 22px; font-weight: 700; box-shadow: 0 10px 30px rgba(124, 58, 237, .5); white-space: nowrap; }
+#callout::after { content: ""; position: absolute; right: -11px; top: 17px; border: 10px solid transparent; border-left: 12px solid #7c3aed; border-right: 0; }
+
+/* ---------- captions, cursor, mascot ---------- */
+.cap { position: absolute; left: 150px; top: 880px; width: 1330px; height: 150px; display: flex; align-items: center; gap: 26px; opacity: 0; }
+.cap .n { flex: none; height: 64px; padding: 0 28px; border-radius: 32px; display: grid; place-items: center; font-size: 30px; font-weight: 800; letter-spacing: .01em; color: #fff;
+  background: linear-gradient(135deg, #6d28d9, #c026d3 60%, #f97316); box-shadow: 0 10px 30px rgba(192, 38, 211, .4); }
+.cap .t { font-size: 44px; font-weight: 700; line-height: 1.22; letter-spacing: -.015em; color: #fff; text-shadow: 0 2px 20px rgba(0, 0, 0, .35); }
+.cap .t em { font-style: normal; background: linear-gradient(90deg, #d8b4fe, #f0abfc 55%, #fdba74); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#mascot { position: absolute; left: 1604px; top: 800px; height: 280px; opacity: 0; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, .4)); }
+#progress { position: absolute; left: 0; bottom: 0; height: 6px; width: 0; background: linear-gradient(90deg, #6d28d9, #c026d3, #f97316); }
+#cursor { position: absolute; left: 0; top: 0; width: 40px; height: 40px; opacity: 0; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .4)); z-index: 50; }
+#cursor svg { width: 40px; height: 40px; transform-origin: 6px 4px; }
+.ripple { position: absolute; width: 90px; height: 90px; border-radius: 50%; border: 5px solid #c026d3; background: rgba(192, 38, 211, .18); opacity: 0; z-index: 49; }
+
+/* ---------- title card and closing card ---------- */
+.card2 { position: absolute; inset: 0; opacity: 0; z-index: 30; }
+#intro { background: radial-gradient(1100px 800px at 18% 20%, rgba(109, 40, 217, .65), transparent 62%), radial-gradient(900px 700px at 90% 100%, rgba(249, 115, 22, .4), transparent 62%), #0c0a10; }
+#outro { background: radial-gradient(1100px 800px at 82% 30%, rgba(192, 38, 211, .5), transparent 62%), radial-gradient(900px 700px at 10% 100%, rgba(109, 40, 217, .5), transparent 62%), rgba(12, 10, 16, .94); }
+.big { position: absolute; left: 150px; width: 1100px; }
+.big .app { display: flex; align-items: center; gap: 28px; }
+.big .app img { width: 132px; height: 132px; border-radius: 30px; box-shadow: 0 16px 50px rgba(192, 38, 211, .55); }
+.big h1 { font-size: 118px; font-weight: 800; letter-spacing: -.035em; color: #fff; line-height: 1; }
+.big h1 em { font-style: normal; background: linear-gradient(90deg, #c084fc, #f0abfc 55%, #fb923c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.big h2 { margin-top: 44px; font-size: 64px; font-weight: 700; letter-spacing: -.02em; line-height: 1.12; color: #f3e8ff; }
+.big p { margin-top: 26px; font-size: 34px; font-weight: 500; line-height: 1.4; color: #c9bfdc; max-width: 940px; }
+.chips { margin-top: 44px; display: flex; gap: 14px; }
+.chips span { height: 54px; padding: 0 26px; border-radius: 27px; display: grid; place-items: center; font-size: 26px; font-weight: 600; color: #f3e8ff; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
+.bigMascot { position: absolute; bottom: 0; height: 900px; filter: drop-shadow(0 20px 50px rgba(192, 38, 211, .5)); }
+#outroBtn { position: relative; margin-top: 46px; display: inline-flex; align-items: center; gap: 18px; height: 92px; padding: 0 56px 0 30px; border-radius: 46px; color: #fff; font-weight: 800; font-size: 38px; letter-spacing: -.01em;
+  background: linear-gradient(135deg, #6d28d9, #c026d3 55%, #f97316); box-shadow: 0 14px 44px rgba(192, 38, 211, .55); }
+#outroBtn .ico { width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, .24); display: grid; place-items: center; }
+.url { margin-top: 34px; font-size: 46px; font-weight: 800; letter-spacing: -.02em; background: linear-gradient(90deg, #c084fc, #f0abfc 55%, #fb923c); -webkit-background-clip: text; background-clip: text; color: transparent; display: inline-block; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <div id="browser">
+    <div class="tabstrip">
+      <div class="tab" id="tab"><span class="fav"></span><span class="ttl" id="tabTitle">StoryPeek - Extension store</span><span class="x">&times;</span></div>
+    </div>
+    <div class="toolbar">
+      <div class="tbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></div>
+      <div class="tbtn" style="opacity:.45"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+      <div class="tbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg></div>
+      <div class="address"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span id="addrText">Your browser's extension store</span></div>
+      <div class="slot"><div class="tbtn" id="pinnedBtn" style="position:absolute;inset:0;opacity:0"><span class="ring" id="pinRing"></span><img src="../../extension/icons/icon48.png" alt=""></div></div>
+      <div class="tbtn" id="puzzle"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg></div>
+      <div class="tbtn"><span class="avatar"></span></div>
+      <div class="tbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></div>
+    </div>
+
+    <div class="content">
+      <div id="store">
+        <div class="storeHead">
+          <div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5C13 2.12 11.88 1 10.5 1S8 2.12 8 3.5V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7 1.49 0 2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5c1.38 0 2.5-1.12 2.5-2.5S21.88 11 20.5 11z"/></svg></div>
+          <span class="name">Extension store</span>
+          <div class="search">Search extensions</div>
+        </div>
+        <img id="storeIcon" src="../../extension/icons/icon128.png" alt="">
+        <div class="storeTitle">StoryPeek: Anonymous Story Viewer &amp; Downloader</div>
+        <div class="storeMeta"><b>instaviewstories.com</b><i></i><span>Free</span><i></i><span>Tools</span></div>
+        <button class="addBtn" id="addBtn">
+          <span class="ico plus"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          <span class="ico check"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <span id="addLabel">Add to Browser</span>
+        </button>
+        <div class="about">
+          <p>View public stories, posts and highlights for Instagram on the web, anonymously. No login needed.</p>
+          <ul>
+            <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Save a story, post or reel with one click</li>
+            <li><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Watch stories without appearing as a viewer</li>
+          </ul>
+        </div>
+        <div class="shots"><div class="shot"></div><div class="shot"></div><div class="shot"></div></div>
+      </div>
+
+      <div id="ig">
+        <div class="rail"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="post">
+          <div class="postHead"><div class="ring"><i></i></div><b>example_user</b><span class="more">&middot;&middot;&middot;</span></div>
+          <div class="photo">
+            <svg viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
+              <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b1d8f"/><stop offset=".5" stop-color="#c026d3"/><stop offset="1" stop-color="#fb923c"/></linearGradient></defs>
+              <rect width="500" height="500" fill="url(#sky)"/>
+              <g fill="#fff" opacity=".8"><circle cx="70" cy="60" r="2.5"/><circle cx="160" cy="110" r="2"/><circle cx="260" cy="48" r="2.5"/><circle cx="410" cy="90" r="2"/><circle cx="350" cy="150" r="1.8"/></g>
+              <circle cx="340" cy="318" r="74" fill="#fde68a"/>
+              <polygon points="0,420 120,296 222,400 332,282 500,430 500,500 0,500" fill="#2a1048"/>
+              <polygon points="0,474 160,412 300,470 500,420 500,500 0,500" fill="#170a2c"/>
+            </svg>
+            <div id="dlPill"><span class="mark"><img src="../../public/favicon.png" alt=""></span>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              <span id="dlLabel">Download</span></div>
+          </div>
+          <div class="acts">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.2A5.2 5.2 0 0 1 12 6.6a5.2 5.2 0 0 1 9.3 4.7C19.5 15.9 12 20.5 12 20.5z"/></svg>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.2-4.7A8 8 0 1 1 21 12z"/></svg>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M21.5 3L10.5 14M21.5 3l-6.8 18-4.2-7-7-4.2z"/></svg>
+            <svg class="sp" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4.5-6 4.5z"/></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="dialog" style="opacity:0">
+      <div class="dlgTop"><img src="../../extension/icons/icon48.png" alt=""><div class="dlgTitle">Add &ldquo;StoryPeek: Anonymous Story Viewer &amp; Downloader&rdquo;?</div></div>
+      <div class="dlgSub">It can:</div>
+      <ul><li><i></i>Read and change your data on instagram.com</li></ul>
+      <div class="dlgBtns"><button class="ghost">Cancel</button><button class="solid" id="dlgAdd">Add extension</button></div>
+    </div>
+
+    <div class="card" id="toast" style="opacity:0">
+      <img src="../../extension/icons/icon48.png" alt="">
+      <div><b>StoryPeek has been added</b><span>Click the puzzle icon, then pin it for quick access.</span></div>
+    </div>
+
+    <div class="card" id="menu" style="opacity:0">
+      <h4>Extensions</h4>
+      <div class="row">
+        <img src="../../extension/icons/icon48.png" alt="">
+        <div class="grow"><b>StoryPeek</b><small>Can read your data on instagram.com</small></div>
+        <button id="pinBtn" aria-label="Pin"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg></button>
+      </div>
+      <div class="menuFoot">Manage extensions</div>
+    </div>
+
+    <div id="popupWrap" style="opacity:0">
+      <div class="popup">
+        <header><img src="../../extension/icons/icon48.png" alt="" width="32" height="32"><div><h1>StoryPeek</h1><p>View public stories anonymously</p></div></header>
+        <main>
+          <section class="anonymous">
+            <div class="anonymous-row">
+              <div><h2>Anonymous viewing on Instagram</h2><p class="state">Enabled</p></div>
+              <button class="switch" id="popSwitch" type="button" aria-label="Anonymous viewing"></button>
+            </div>
+            <p class="hint">While on, stories you watch on instagram.com in this browser aren't reported as seen. Likes and replies still show your name. Reload Instagram tabs that were already open.</p>
+          </section>
+          <button class="current" type="button">View post from this tab</button>
+          <form>
+            <label>Username or Instagram link</label>
+            <input type="text" value="" readonly>
+            <button type="button" class="primary">View stories</button>
+          </form>
+        </main>
+        <footer>Search covers public accounts only. Never asks for your password. Not affiliated with Instagram.</footer>
+      </div>
+    </div>
+    <div class="card" id="callout" style="opacity:0">On by default</div>
+  </div>
+
+  <div class="cap" id="cap1"><span class="n">Step 1</span><span class="t">Open StoryPeek in your browser&rsquo;s extension store and click <em>Add to Browser</em></span></div>
+  <div class="cap" id="cap2"><span class="n">Step 2</span><span class="t">A box asks for permission. Click <em>Add extension</em></span></div>
+  <div class="cap" id="cap3"><span class="n">Step 3</span><span class="t">Click the puzzle icon, then <em>pin</em> StoryPeek to your toolbar</span></div>
+  <div class="cap" id="cap4"><span class="n">Step 4</span><span class="t">Open Instagram and click the StoryPeek icon. <em>Anonymous viewing</em> is already on</span></div>
+  <div class="cap" id="cap5"><span class="n">Step 5</span><span class="t">Press <em>Download</em> on any photo or video to save it</span></div>
+  <img id="mascot" src="../../public/mascot-pointing.png" alt="">
+
+  <div class="card2" id="intro">
+    <div class="big" style="top:250px">
+      <div class="app"><img src="../../extension/icons/icon128.png" alt=""><h1>Story<em>Peek</em></h1></div>
+      <h2>How to add it to<br>your browser</h2>
+      <div class="chips"><span>Takes under a minute</span><span>Chrome &middot; Edge &middot; Firefox</span></div>
+    </div>
+    <img class="bigMascot" id="introMascot" src="../../public/mascot-pointing.png" alt="" style="left:1150px">
+  </div>
+
+  <div class="card2" id="outro">
+    <div class="big" style="top:230px">
+      <h1 style="font-size:132px">You&rsquo;re <em>all set!</em></h1>
+      <p>StoryPeek is ready. View public stories anonymously and save photos and videos in one click.</p>
+      <div id="outroBtn"><span class="ico"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>Add to Browser</div><br>
+      <span class="url">instaviewstories.com</span>
+    </div>
+    <img class="bigMascot" id="outroMascot" src="../../public/mascot-pointing.png" alt="" style="left:1180px">
+  </div>
+
+  <div id="cursor"><svg viewBox="0 0 40 40"><path d="M6 4v27l7.2-6.6 5 11.4 5.6-2.5-5-11.2 10-.4z" fill="#fff" stroke="#14121a" stroke-width="2.4" stroke-linejoin="round"/></svg></div>
+  <div id="progress"></div>
+</div>
+
+<script>
+// The whole video is this many seconds long.
+const T = 38.5;
+const EASE = "cubic-bezier(.4, 0, .2, 1)";
+const $ = (selector) => document.querySelector(selector);
+const anims = [];
+
+// One animation per element, spanning the whole video; every frame is just "set the clock".
+function track(el, frames) {
+  const keyframes = frames.map(([time, props, easing]) => ({ offset: Math.min(Math.max(time / T, 0), 1), ...props, ...(easing ? { easing } : {}) }));
+  if (keyframes[0].offset > 0) keyframes.unshift({ ...keyframes[0], offset: 0, easing: "linear" });
+  if (keyframes[keyframes.length - 1].offset < 1) keyframes.push({ ...keyframes[keyframes.length - 1], offset: 1, easing: "linear" });
+  const animation = el.animate(keyframes, { duration: T * 1000, fill: "both", easing: "linear" });
+  animation.pause();
+  anims.push(animation);
+}
+
+// Fade (and slide) an element in at t0 and, if t1 is given, out again so it is gone by t1.
+function appear(el, t0, t1 = Infinity, { fade = 0.35, rise = 16, scale = 1 } = {}) {
+  const off = { opacity: 0, transform: `translateY(${rise}px) scale(${scale})` };
+  const on = { opacity: 1, transform: "translateY(0px) scale(1)" };
+  const frames = [[0, off], [t0, off, EASE], [t0 + fade, on]];
+  if (Number.isFinite(t1)) frames.push([t1 - fade, on, EASE], [t1, off]);
+  track(el, frames);
+}
+
+// Where things are, in stage pixels, measured before any animation moves them.
+const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+const spot = {
+  start: [1500, 640],
+  addBtn: centre($("#addBtn")),
+  dlgAdd: centre($("#dlgAdd")),
+  puzzle: centre($("#puzzle")),
+  pinBtn: centre($("#pinBtn")),
+  blank: [700, 560],
+  pinned: centre($("#pinnedBtn")),
+  popSwitch: centre($("#popSwitch")),
+  blank2: [820, 600],
+  dlPill: centre($("#dlPill")),
+  away: [1560, 800],
+};
+
+// The cursor: where it is at each moment, and when it clicks.
+const route = [
+  [3.6, "start"], [6.3, "addBtn"], [8.7, "addBtn"], [10.4, "dlgAdd"], [12.9, "dlgAdd"], [14.7, "puzzle"], [15.4, "puzzle"],
+  [17.2, "pinBtn"], [18.2, "pinBtn"], [19.3, "blank"], [20.1, "blank"], [22.1, "pinned"], [23.0, "pinned"], [24.2, "popSwitch"],
+  [26.0, "popSwitch"], [26.7, "blank2"], [27.7, "blank2"], [29.7, "dlPill"], [31.3, "dlPill"], [32.8, "away"],
+];
+const clicks = [[7.0, "addBtn"], [10.8, "dlgAdd"], [15.1, "puzzle"], [17.7, "pinBtn"], [19.5, "blank"], [22.6, "pinned"], [26.9, "blank2"], [30.3, "dlPill"]];
+
+const at = (name) => `translate(${spot[name][0]}px, ${spot[name][1]}px)`;
+track($("#cursor"), [
+  [0, { opacity: 0, transform: at("start") }],
+  [3.3, { opacity: 0, transform: at("start") }, "linear"],
+  ...route.map(([time, name]) => [time, { opacity: 1, transform: at(name) }, EASE]),
+  [33.4, { opacity: 0, transform: at("away") }],
+]);
+// The arrow presses down a little at each click.
+track($("#cursor svg"), [[0, { transform: "scale(1)" }], ...clicks.flatMap(([time]) => [[time - 0.02, { transform: "scale(1)" }, "linear"], [time, { transform: "scale(.78)" }, EASE], [time + 0.14, { transform: "scale(1)" }]])]);
+
+for (const [time, name] of clicks) {
+  const ripple = document.createElement("div");
+  ripple.className = "ripple";
+  ripple.style.left = `${spot[name][0] - 45}px`;
+  ripple.style.top = `${spot[name][1] - 45}px`;
+  $("#stage").append(ripple);
+  const from = { opacity: 0.9, transform: "scale(.25)" };
+  track(ripple, [[0, { opacity: 0, transform: "scale(.25)" }], [time - 0.01, { opacity: 0, transform: "scale(.25)" }, "linear"], [time, from, "cubic-bezier(.2,.7,.3,1)"], [time + 0.6, { opacity: 0, transform: "scale(1.5)" }]]);
+}
+
+// Title card, then the browser, then the closing card.
+track($("#intro"), [[0, { opacity: 1 }], [3.0, { opacity: 1 }, EASE], [3.6, { opacity: 0 }]]);
+track($("#introMascot"), [[0, { transform: "translateY(60px) rotate(-4deg)", opacity: 0 }], [0.2, { transform: "translateY(60px) rotate(-4deg)", opacity: 0 }, "cubic-bezier(.2,.9,.3,1.2)"], [1.0, { transform: "translateY(0px) rotate(0deg)", opacity: 1 }]]);
+track($("#browser"), [
+  [0, { opacity: 0, transform: "scale(.95) translateY(30px)" }], [3.0, { opacity: 0, transform: "scale(.95) translateY(30px)" }, EASE],
+  [3.8, { opacity: 1, transform: "scale(1) translateY(0px)" }], [33.2, { opacity: 1, transform: "scale(1) translateY(0px)" }, EASE], [34.2, { opacity: 0, transform: "scale(.97) translateY(0px)" }],
+]);
+track($("#outro"), [[0, { opacity: 0 }], [33.4, { opacity: 0 }, EASE], [34.2, { opacity: 1 }]]);
+track($("#outroMascot"), [[0, { transform: "translateY(120px)", opacity: 0 }], [33.6, { transform: "translateY(120px)", opacity: 0 }, "cubic-bezier(.2,.9,.3,1.15)"], [34.6, { transform: "translateY(0px)", opacity: 1 }]]);
+track($("#outroBtn"), [[0, { transform: "scale(1)" }], [35.0, { transform: "scale(1)" }, "ease-in-out"], [35.5, { transform: "scale(1.06)" }, "ease-in-out"], [36.0, { transform: "scale(1)" }, "ease-in-out"], [36.5, { transform: "scale(1.06)" }, "ease-in-out"], [37.0, { transform: "scale(1)" }]]);
+
+// Captions, one per step.
+[[3.4, 7.6, "#cap1"], [7.6, 12.9, "#cap2"], [12.9, 20.0, "#cap3"], [20.0, 27.4, "#cap4"], [27.4, 33.3, "#cap5"]].forEach(([from, to, id]) => appear($(id), from, to, { fade: 0.35, rise: 18 }));
+appear($("#mascot"), 3.6, 33.3, { fade: 0.5, rise: 80 });
+
+// Things that open and close.
+appear($("#dialog"), 7.5, 11.1, { fade: 0.3, rise: -18 });
+appear($("#toast"), 11.6, 15.0, { fade: 0.35, rise: -18 });
+appear($("#menu"), 15.2, 19.8, { fade: 0.3, rise: -18 });
+appear($("#popupWrap"), 22.7, 27.0, { fade: 0.3, rise: -18 });
+appear($("#callout"), 23.5, 26.3, { fade: 0.35, rise: 0 });
+track($("#ig"), [[0, { opacity: 0 }], [20.4, { opacity: 0 }, EASE], [20.9, { opacity: 1 }]]);
+track($("#pinnedBtn"), [[0, { opacity: 0, transform: "scale(.4)" }], [17.9, { opacity: 0, transform: "scale(.4)" }, "cubic-bezier(.2,.9,.3,1.4)"], [18.3, { opacity: 1, transform: "scale(1.2)" }, EASE], [18.6, { opacity: 1, transform: "scale(1)" }]]);
+track($("#pinRing"), [[0, { opacity: 0, transform: "scale(.6)" }], [18.0, { opacity: 0, transform: "scale(.6)" }, EASE], [18.2, { opacity: 0.9, transform: "scale(.9)" }, EASE], [19.2, { opacity: 0, transform: "scale(1.9)" }]]);
+track($("#dlPill"), [[0, { opacity: 0, transform: "scale(.7)" }], [27.7, { opacity: 0, transform: "scale(.7)" }, "cubic-bezier(.2,.9,.3,1.3)"], [28.2, { opacity: 1, transform: "scale(1)" }]]);
+
+// States that change at an instant rather than glide.
+const windows = [
+  ["#addBtn", "hover", 6.3, 7.4], ["#addBtn", "press", 7.0, 7.16], ["#dlgAdd", "hover", 10.4, 11.0], ["#dlgAdd", "press", 10.8, 10.96],
+  ["#puzzle", "hover", 14.7, 15.4], ["#pinBtn", "hover", 17.2, 18.0], ["#pinnedBtn", "hover", 22.1, 22.8], ["#dlPill", "hover", 29.7, 30.5], ["#dlPill", "press", 30.3, 30.46],
+].map(([sel, cls, a, b]) => [$(sel), cls, a, b]);
+const addBtn = $("#addBtn"), addLabel = $("#addLabel"), tab = $("#tab"), tabTitle = $("#tabTitle"), addrText = $("#addrText"), dlLabel = $("#dlLabel"), pinBtn = $("#pinBtn"), mascot = $("#mascot"), progress = $("#progress");
+const say = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+function seek(t) {
+  for (const animation of anims) animation.currentTime = t * 1000;
+  for (const [el, cls, a, b] of windows) el.classList.toggle(cls, t >= a && t < b);
+  addBtn.classList.toggle("done", t >= 11.0);
+  say(addLabel, t >= 11.0 ? "Added to Browser" : "Add to Browser");
+  pinBtn.classList.toggle("on", t >= 17.7);
+  const onInstagram = t >= 20.65;
+  tab.classList.toggle("ig", onInstagram);
+  say(tabTitle, onInstagram ? "Photo by example_user" : "StoryPeek - Extension store");
+  say(addrText, onInstagram ? "instagram.com/p/C9xYz1AbCde/" : "Your browser's extension store");
+  say(dlLabel, t >= 30.9 ? "Opened in a new tab" : t >= 30.3 ? "Opening…" : "Download");
+  mascot.style.marginTop = `${Math.sin(t * 2.4) * 6}px`;
+  progress.style.width = `${(t / T) * 100}%`;
+}
+
+window.T = T;
+window.seek = seek;
+seek(0);
+document.fonts.ready.then(() => { window.ready = true; });
+</script>
+</body>
+</html>
