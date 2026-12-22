@@ -1,8 +1,8 @@
-// Works out which photo or video file the download button should save. Plain data in, plain data out, so it can be
-// unit tested; download-buttons.js does the page work around it. Loaded as a classic content script before that
-// file, in the extension's own (isolated) side of instagram.com, where it defines `InstaViewMedia`.
+// Works out which photo or video file the Download button should open on the website. Plain data in, plain data
+// out, so it can be unit tested; download-buttons.js does the page work around it. Loaded as a classic content
+// script before that file, in the extension's own (isolated) side of instagram.com, where it defines `InstaViewMedia`.
 globalThis.InstaViewMedia = (() => {
-  // Instagram serves photos and videos from these, and the button saves nothing from anywhere else.
+  // Instagram serves photos and videos from these, and the button hands on nothing from anywhere else.
   const MEDIA_HOSTS = ["cdninstagram.com", "fbcdn.net"];
   // A response or embedded data block is only worth reading if it describes media.
   const MARKERS = /"(?:video_versions|image_versions2|display_url|video_url|display_resources)"/;
@@ -335,8 +335,8 @@ globalThis.InstaViewMedia = (() => {
   }
 
   /**
-   * What the button on one photo or video should do: `{ url, filename }` to save a file, `{ view }` to open the
-   * website with that search instead, or null when there is nothing to offer.
+   * What the button on one photo or video should do: `{ url, kind, filename }` for a file ("video" or "image"),
+   * `{ view }` to open the website with that search instead, or null when there is nothing to offer.
    *
    * `files` are the file names the element shows (its own picture, a video's cover); `src` is its own address.
    */
@@ -358,7 +358,7 @@ globalThis.InstaViewMedia = (() => {
     }
     // A photo that is a video's cover stands for the video.
     const url = (record && (isVideo ? record.video : (record.video ?? record.image))) ?? cdnUrl(src);
-    if (url) return { url, filename: filenameFor(record, page, url, articleCode) };
+    if (url) return { url, kind: isVideo || url === record?.video ? "video" : "image", filename: filenameFor(record, page, url, articleCode) };
     const view = viewQuery(page, articleCode);
     return view ? { view } : null;
   }

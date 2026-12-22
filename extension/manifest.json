@@ -35,9 +35,9 @@
     },
     {
       "matches": ["*://*.instagram.com/*"],
-      "js": ["src/seen-setting.js", "src/media.js", "src/download-buttons.js"],
+      "js": ["src/seen-setting.js", "src/media.js", "src/favicon.js", "src/download-buttons.js"],
       "run_at": "document_start"
     }
   ],
-  "permissions": ["activeTab", "contextMenus", "downloads", "storage"]
+  "permissions": ["activeTab", "contextMenus", "storage"]
 }

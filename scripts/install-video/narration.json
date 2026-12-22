@@ -1,0 +1,15 @@
+{
+  "voice": "Microsoft Zira Desktop",
+  "rate": 2,
+  "lines": [
+    { "id": "01-intro", "start": 0.6, "text": "Here's how to add Insta View Stories to your browser.", "say": "Here's how to add Insta View Stories to your browser." },
+    { "id": "02-step1", "start": 3.7, "text": "First, open the extension store and click Add to Browser.", "say": "First, open the extension store and click Add to Browser." },
+    { "id": "03-step2", "start": 8.0, "text": "Next, your browser asks for permission. Click Add extension.", "say": "Next, your browser asks for permission. Click, Add extension." },
+    { "id": "04-step3", "start": 13.4, "text": "Then click the puzzle icon, and pin Insta View Stories to your toolbar.", "say": "Then click the puzzle icon, and pin Insta View Stories to your toolbar." },
+    { "id": "05-step4", "start": 20.3, "text": "Now click its icon, type any username, and press View stories. The website opens with their stories.", "say": "Now click its icon, type any username, and press View stories. The website opens with their stories." },
+    { "id": "06-step5", "start": 31.6, "text": "On an Instagram profile, click the icon and press View from this tab. It opens that profile's stories on the website.", "say": "On an Instagram profile, click the icon and press View from this tab. It opens that profile's stories on the website." },
+    { "id": "07-step6", "start": 40.9, "text": "Use this switch to turn anonymous viewing on or off. It's on by default, and you can change it any time.", "say": "Use this switch to turn anonymous viewing on or off. It's on by default, and you can change it any time." },
+    { "id": "08-step7", "start": 48.3, "text": "Finally, press Download on any photo or video. It opens on our download page, ready to save.", "say": "Finally, press Download on any photo or video. It opens on our download page, ready to save." },
+    { "id": "09-outro", "start": 57.0, "text": "You're all set. Get Insta View Stories at instaviewstories.com.", "say": "You're all set. Get Insta View Stories at insta view stories dot com." }
+  ]
+}

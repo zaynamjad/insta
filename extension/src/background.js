@@ -1,7 +1,7 @@
 // Right-click menu on Instagram: open a profile, post, reel or highlight on the website.
 // Needs only the "contextMenus" permission: Chrome hands over the clicked link's address with the click.
 // Also carries out the Download button's requests from instagram.com (download-buttons.js).
-import { SITE_URL, buildViewUrl, downloadName, isInstagramPage, mediaUrl, parseInput, parseInstagramUrl } from "./lib.js";
+import { SITE_URL, buildDownloadUrl, buildViewUrl, isInstagramPage, parseInput, parseInstagramUrl } from "./lib.js";
 
 const LINK_MENU = "view-link";
 const PAGE_MENU = "view-page";
@@ -21,27 +21,23 @@ chrome.contextMenus.onClicked.addListener((info) => {
   chrome.tabs.create({ url: target ? buildViewUrl(target.query) : SITE_URL });
 });
 
-// The Download button: save a file from Instagram's servers, or, when the file wasn't found, open the website with
-// that story or post. Only our own scripts on instagram.com may ask, and only for Instagram's files.
+// The Download button: open the website's download page with that photo or video, or, when the file wasn't found,
+// the website's search with that story or post. Each opens in a new tab next to Instagram's. Only our own scripts on
+// instagram.com may ask, and only for Instagram's files.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !isInstagramPage(sender.url)) return false;
 
+  let url = null;
   if (message?.type === "download") {
-    const url = mediaUrl(message.url);
-    if (!url) {
-      sendResponse({ ok: false });
-      return false;
-    }
-    chrome.downloads.download({ url, filename: downloadName(message.filename, url), conflictAction: "uniquify" }, (id) => {
-      sendResponse({ ok: Boolean(id) && !chrome.runtime.lastError });
-    });
-    return true; // The answer comes later.
+    url = buildDownloadUrl(message.url, message.kind, message.filename);
+  } else if (message?.type === "view") {
+    const target = parseInput(message.query);
+    url = target ? buildViewUrl(target.query) : null;
+  } else {
+    return false;
   }
 
-  if (message?.type === "view") {
-    const target = parseInput(message.query);
-    if (target) chrome.tabs.create({ url: buildViewUrl(target.query), ...(sender.tab ? { index: sender.tab.index + 1 } : {}) });
-    sendResponse({ ok: Boolean(target) });
-  }
+  if (url) chrome.tabs.create({ url, ...(sender.tab ? { index: sender.tab.index + 1 } : {}) });
+  sendResponse({ ok: Boolean(url) });
   return false;
 });

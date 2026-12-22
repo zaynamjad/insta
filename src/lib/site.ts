@@ -15,7 +15,7 @@ export const SITE_SHORT_DESCRIPTION =
 
 export const TWITTER_HANDLE = "@instaviewstories";
 
-export const CONTACT_EMAIL = "info@instaviewstories.com";
+export const CONTACT_EMAIL = "instaviewstories8@gmail.com";
 
 export const NAV_LINKS = [
   { href: "/#how-it-works", key: "howItWorks" },

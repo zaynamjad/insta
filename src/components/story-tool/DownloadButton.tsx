@@ -1,10 +1,15 @@
+import { downloadUrl } from "@/lib/story/media-proxy";
+
 export function DownloadButton({
   mediaUrl,
+  filename,
   className,
   label = "Download",
   showLabel = false,
 }: {
   mediaUrl: string;
+  /** The name to save the file under (its type is added from the file itself); a generic name when omitted. */
+  filename?: string | null;
   className?: string;
   label?: string;
   /** Renders `label` as visible text next to the icon, instead of icon-only. */
@@ -12,7 +17,7 @@ export function DownloadButton({
 }) {
   return (
     <a
-      href={`/api/download?url=${encodeURIComponent(mediaUrl)}`}
+      href={downloadUrl(mediaUrl, filename)}
       className={className}
       aria-label={showLabel ? undefined : label}
       onClick={(e) => e.stopPropagation()}

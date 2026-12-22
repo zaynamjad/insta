@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { inlineImageUrl } from "@/lib/story/media-proxy";
+import { inlineMediaUrl } from "@/lib/story/media-proxy";
 
 type Stage = "direct" | "proxy" | "failed";
 
@@ -52,7 +52,7 @@ export function FallbackImage({
       ref={(img) => {
         if (img && img.complete && img.naturalWidth === 0) advance();
       }}
-      src={stage === "direct" ? src : inlineImageUrl(src)}
+      src={stage === "direct" ? src : inlineMediaUrl(src)}
       alt={alt}
       width={width}
       height={height}

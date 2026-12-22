@@ -50,7 +50,7 @@ describe("manifestFor", () => {
       data_collection_permissions: { required: ["browsingActivity", "searchTerms"] },
     });
     // Nothing else changes: same permissions, same popup, and the shared manifest isn't modified.
-    expect(firefox.permissions).toEqual(["activeTab", "contextMenus", "downloads", "storage"]);
+    expect(firefox.permissions).toEqual(["activeTab", "contextMenus", "storage"]);
     expect(firefox.content_scripts).toEqual(base.content_scripts);
     expect(firefox.action).toEqual(base.action);
     expect(base.background).toHaveProperty("service_worker");
@@ -68,7 +68,7 @@ describe("the packages", () => {
 
   it("builds one zip per browser, named after it and the version", () => {
     expect(results.map((r) => r.target)).toEqual(TARGETS);
-    for (const r of results) expect(path.basename(r.archive)).toBe(`storypeek-${r.target}-${base.version}.zip`);
+    for (const r of results) expect(path.basename(r.archive)).toBe(`insta-view-stories-${r.target}-${base.version}.zip`);
   });
 
   it.each(TARGETS)("%s: forward-slash paths, only extension files, intact contents matching the unpacked folder", (target) => {
