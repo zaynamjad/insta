@@ -1,18 +1,19 @@
-# Instant View Stories: browser extension
+# Insta View Stories: browser extension
 
 One source folder for Chrome, Microsoft Edge and Firefox.
 
-Instant View Stories is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
+Insta View Stories is a small companion to instaviewstories.com (InstaView Stories). It takes a username or an Instagram link and opens the website with that
 search already running (no Instagram login needed). For people who use instagram.com itself, it adds a **Download**
 button to stories, posts and reels, which opens that photo or video on the website's download page, and an
 **Anonymous viewing** switch. The extension makes no requests to Instagram of its own.
 
-The name, **Instant View Stories**, is in `_locales/en/messages.json` (`name`, `shortName` = "Instant View",
-`brand`) with two fallback texts in `popup/popup.html`. Instagram asks other apps not to use "Instagram", "Insta", "IG"
-or "Gram" in their names, and stores can reject or remove one that does. "Instant" is an ordinary word, not "Insta", and
-the name differs from the website's, but a store reviewer could still read it as too close: if one does, the name is
-the one thing to change (and `npm run extension` rebuilds everything else). Instagram may appear in descriptions, as in
-"for Instagram".
+The name, **Insta View Stories**, is the website's own name. It is in `_locales/en/messages.json` (`name`, `shortName` =
+"Insta View", `brand`) with two fallback texts in `popup/popup.html`. Be aware that Instagram asks other apps not to use
+"Instagram", "Insta", "IG" or "Gram" in their names, and stores can reject or remove one that does. The extension was
+called StoryPeek for that reason until the owner chose to use the website's name. If a store objects to "Insta", the name
+is the one thing to change (the names above, the zip prefix in `scripts/package-extension.mjs`, and the images and video,
+which `node scripts/store-images/render.mjs` and `node scripts/install-video/render.mjs` redraw). Instagram may appear in
+descriptions, as in "for Instagram".
 
 ## What it does
 
@@ -96,7 +97,7 @@ npm run extension
 ```
 
 This writes, for each browser, an unpacked folder `dist/extension/<browser>/` and the upload file
-`dist/instant-view-stories-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
+`dist/insta-view-stories-<browser>-<version>.zip`. Chrome and Edge are identical. Firefox gets its own manifest: a
 background script instead of a service worker, an add-on id, minimum version 140 and its data collection declaration
 (see `scripts/package-extension.mjs`).
 

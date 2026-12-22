@@ -151,11 +151,12 @@ describe("the package Chrome will load", () => {
     expect(messages.name.message.length).toBeLessThanOrEqual(75);
     expect(messages.description.message.length).toBeLessThanOrEqual(132);
     // Chrome recommends at most 12 characters for the short name.
-    expect(messages.brand.message).toBe("Instant View Stories");
+    expect(messages.brand.message).toBe("Insta View Stories");
     expect(messages.name.message.startsWith(messages.brand.message)).toBe(true);
-    // Instagram asks other apps to keep its names out of theirs ("Instagram", "Insta", "IG", "Gram"); it may appear in the
-    // description ("for Instagram"). "Instant" is an ordinary word, so only "Insta" on its own, or starting another word, is refused.
-    for (const key of ["name", "shortName", "brand"]) expect(messages[key].message, key).not.toMatch(/insta(?!nt\b)|\bIG\b|gram/i);
+    // The extension carries the website's name on purpose (see the README, "The name"), so "Insta" is allowed; the other
+    // names Instagram asks apps to keep out of theirs ("Instagram", "IG", "Gram") are not. "Instagram" may appear in the
+    // description ("for Instagram").
+    for (const key of ["name", "shortName", "brand"]) expect(messages[key].message, key).not.toMatch(/instagram|\bIG\b|gram/i);
     expect(messages.shortName.message.length).toBeLessThanOrEqual(12);
   });
 

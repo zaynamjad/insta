@@ -1,7 +1,7 @@
 {
-  "name": { "message": "Instant View Stories" },
-  "shortName": { "message": "Instant View" },
-  "brand": { "message": "Instant View Stories" },
+  "name": { "message": "Insta View Stories" },
+  "shortName": { "message": "Insta View" },
+  "brand": { "message": "Insta View Stories" },
   "description": { "message": "View and download stories, posts and reels for Instagram, anonymously." },
   "tagline": { "message": "View public stories anonymously" },
   "inputLabel": { "message": "Username or Instagram link" },
