@@ -46,6 +46,11 @@ export default async function LocaleLayout({
           gtag('config', 'G-W5NQ4KV7QY');
         `}
       </Script>
+      <Script
+        src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6211364649530712"
+        crossOrigin="anonymous"
+        strategy="afterInteractive"
+      />
       <NextIntlClientProvider>
         <JsonLd data={[websiteSchema(), organizationSchema()]} />
         <a
