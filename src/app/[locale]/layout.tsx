@@ -46,10 +46,12 @@ export default async function LocaleLayout({
           gtag('config', 'G-W5NQ4KV7QY');
         `}
       </Script>
-      <Script
+      {/* A plain async tag, not next/script: AdSense's site check reads the HTML for this exact tag, and next/script
+          only adds it from JavaScript after the page loads. React puts an async script like this in the <head>. */}
+      <script
+        async
         src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6211364649530712"
         crossOrigin="anonymous"
-        strategy="afterInteractive"
       />
       <NextIntlClientProvider>
         <JsonLd data={[websiteSchema(), organizationSchema()]} />
